@@ -15,6 +15,7 @@ const {
   getUserConcernedWorkRequestIds,
   isUserMemberOfWorkRequest,
   isUserEntitledToEntity,
+  isUserEntitledToAllEntities,
   fetchInPages,
 } = require('../../lib/userScope');
 const { filterValidProjectRecords } = require('../../lib/projectLinkage');
@@ -3618,6 +3619,34 @@ const getTaskRelated = async (arg1, arg2) => {
 // Retainer Templates
 // ============================================================
 
+/**
+ * Resolve a client's entity. Returns null when the client is missing or
+ * soft-deleted. Shared templates use this for provenance and for their
+ * existence-only client check.
+ */
+const resolveClientEntity = async (clientId) => {
+  if (!clientId) return null;
+
+  const { data, error } = await supabaseAdmin
+    .from('clients')
+    .select('entity_id')
+    .eq('id', clientId)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError({
+      statusCode: 500,
+      title: 'Database Error',
+      detail: 'Unable to resolve client entity',
+    });
+  }
+
+  return data?.entity_id || null;
+};
+
+const SHARED_TEMPLATE_FORBIDDEN_DETAIL = 'Shared templates require access to every entity';
+
 const listRetainerTemplates = async ({ entityId, type, user }) => {
   const isPrivileged = user?.role === 'Admin' || user?.role === 'Manager';
   const requestedType = type ? String(type).toLowerCase() : null;
@@ -3636,8 +3665,9 @@ const listRetainerTemplates = async ({ entityId, type, user }) => {
     .is('deleted_at', null)
     .order('name', { ascending: true });
 
+  // Shared templates are visible in every workspace; ALL keeps no filter.
   if (entityId && entityId !== 'ALL') {
-    query = query.eq('entity_id', entityId);
+    query = query.or(`is_shared.eq.true,entity_id.eq.${entityId}`);
   }
 
   if (requestedType) {
@@ -3657,32 +3687,67 @@ const listRetainerTemplates = async ({ entityId, type, user }) => {
   }
 
   return Promise.all(
-    (data || []).map(async (t) => ({
-      ...t,
-      entity:
-        t.entities?.code ||
-        (t.entity && t.entity.length <= 4 ? t.entity : null) ||
-        (await resolveEntityCode(t.entity_id)),
-    }))
+    (data || []).map(async (t) => {
+      const isShared = t.is_shared === true;
+      return {
+        ...t,
+        is_shared: isShared,
+        isShared,
+        entity:
+          t.entities?.code ||
+          (t.entity && t.entity.length <= 4 ? t.entity : null) ||
+          (await resolveEntityCode(t.entity_id)),
+      };
+    })
   );
 };
 
 const createRetainerTemplate = async ({ entityId, userId, data, user }) => {
   const templateType = data.templateType || data.template_type || 'retainer';
   const isOther = templateType === 'other';
+  const isShared = data.isShared ?? data.is_shared ?? true;
 
-  const targetEntityId = data.entity ? await resolveEntityId(data.entity) : entityId;
-  if (!(await isUserEntitledToEntity(targetEntityId, user))) {
-    throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
+  const explicitEntityId = data.entity ? await resolveEntityId(data.entity) : null;
+  const clientId = data.clientId || data.client_id || null;
+  const clientEntityId = await resolveClientEntity(clientId);
+
+  // Shared provenance: explicit entity, then the selected client's entity,
+  // then the active entity. `other` templates discard the client, so it cannot
+  // contribute provenance.
+  const provenanceClientEntityId = isOther ? null : clientEntityId;
+  const targetEntityId =
+    explicitEntityId || (isShared ? provenanceClientEntityId : null) || entityId;
+
+  if (isShared) {
+    if (!(await isUserEntitledToAllEntities(user))) {
+      throw new AppError({
+        statusCode: 403,
+        title: 'Forbidden',
+        detail: SHARED_TEMPLATE_FORBIDDEN_DETAIL,
+      });
+    }
+    if (clientId && !clientEntityId) {
+      throw new AppError({
+        statusCode: 400,
+        title: 'Validation Error',
+        detail: 'Client not found',
+        code: 'CLIENT_NOT_FOUND',
+      });
+    }
+  } else {
+    if (!(await isUserEntitledToEntity(targetEntityId, user))) {
+      throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
+    }
+    await validateWorkRequestClientEntity(clientId, targetEntityId);
   }
-  await validateWorkRequestClientEntity(data.clientId || data.client_id, targetEntityId);
 
   const row = {
     entity_id: targetEntityId,
+    is_shared: isShared,
     name: data.title || data.name,
     description: data.description || null,
     template_type: templateType,
-    client_id: isOther ? null : (data.clientId || data.client_id || null),
+    client_id: isOther ? null : clientId,
     schedule: isOther ? null : (data.schedule || null),
     priority: data.priority || 'Normal',
     pf_amount: isOther ? 0 : (data.pfAmount ?? data.pf_amount ?? 0),
@@ -3706,8 +3771,11 @@ const createRetainerTemplate = async ({ entityId, userId, data, user }) => {
     });
   }
 
+  const createdIsShared = template.is_shared === true;
   return {
     ...template,
+    is_shared: createdIsShared,
+    isShared: createdIsShared,
     entity:
       template.entities?.code ||
       (template.entity && template.entity.length <= 4 ? template.entity : null) ||
@@ -3716,14 +3784,65 @@ const createRetainerTemplate = async ({ entityId, userId, data, user }) => {
 };
 
 const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
-  let sourceQuery = supabaseAdmin.from('retainer_templates').select('entity_id, client_id').eq('id', id).is('deleted_at', null);
-  if (!data.entity && entityId && entityId !== 'ALL') sourceQuery = sourceQuery.eq('entity_id', entityId);
-  const { data: existingTemplate, error: sourceError } = await sourceQuery.maybeSingle();
+  // Read by id without an entity pre-filter; the existing scope decides how
+  // the caller is authorized.
+  const { data: existingTemplate, error: sourceError } = await supabaseAdmin
+    .from('retainer_templates')
+    .select('entity_id, client_id, is_shared')
+    .eq('id', id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
   if (sourceError) throw new AppError({ statusCode: 500, title: 'Database Error', detail: 'Unable to read retainer template' });
-  if (!existingTemplate || !(await isUserEntitledToEntity(existingTemplate.entity_id, user))) {
+  if (!existingTemplate) {
     throw new AppError({ statusCode: 404, title: 'Not Found', detail: 'Retainer template not found' });
   }
-  const updates = { updated_at: new Date().toISOString() };
+
+  const existingIsShared = existingTemplate.is_shared === true;
+  let targetEntityId;
+
+  if (existingIsShared) {
+    if (!(await isUserEntitledToAllEntities(user))) {
+      throw new AppError({
+        statusCode: 403,
+        title: 'Forbidden',
+        detail: SHARED_TEMPLATE_FORBIDDEN_DETAIL,
+      });
+    }
+    targetEntityId = data.entity
+      ? await resolveEntityId(data.entity)
+      : existingTemplate.entity_id;
+  } else {
+    // A scoped template must belong to the caller: a caller without access to
+    // the template's current entity cannot discover or claim it.
+    if (!(await isUserEntitledToEntity(existingTemplate.entity_id, user))) {
+      throw new AppError({ statusCode: 404, title: 'Not Found', detail: 'Retainer template not found' });
+    }
+
+    if (data.entity) {
+      targetEntityId = await resolveEntityId(data.entity);
+      if (!(await isUserEntitledToEntity(targetEntityId, user))) {
+        throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
+      }
+    } else {
+      if (entityId && entityId !== 'ALL' && existingTemplate.entity_id !== entityId) {
+        throw new AppError({ statusCode: 404, title: 'Not Found', detail: 'Retainer template not found' });
+      }
+      targetEntityId = existingTemplate.entity_id;
+    }
+  }
+
+  const isShared = data.isShared ?? data.is_shared ?? existingIsShared;
+  if (!isShared && !targetEntityId) {
+    throw new AppError({
+      statusCode: 400,
+      title: 'Validation Error',
+      detail: 'A target entity is required for a scoped template',
+      code: 'TEMPLATE_ENTITY_REQUIRED',
+    });
+  }
+
+  const updates = { updated_at: new Date().toISOString(), is_shared: isShared };
 
   if (data.templateType !== undefined) updates.template_type = data.templateType;
   else if (data.template_type !== undefined) updates.template_type = data.template_type;
@@ -3741,14 +3860,23 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
   else if (data.assigned_to !== undefined) updates.assigned_to = data.assigned_to;
   if (data.tasks !== undefined) updates.tasks = data.tasks;
 
-  const targetEntityId = data.entity ? await resolveEntityId(data.entity) : existingTemplate.entity_id;
-  if (!(await isUserEntitledToEntity(targetEntityId, user))) {
-    throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
+  const effectiveClientId =
+    updates.client_id !== undefined ? updates.client_id : existingTemplate.client_id;
+
+  if (isShared) {
+    // Cross-entity default clients are allowed for shared templates.
+    if (effectiveClientId && !(await resolveClientEntity(effectiveClientId))) {
+      throw new AppError({
+        statusCode: 400,
+        title: 'Validation Error',
+        detail: 'Client not found',
+        code: 'CLIENT_NOT_FOUND',
+      });
+    }
+  } else {
+    await validateWorkRequestClientEntity(effectiveClientId, targetEntityId);
   }
-  await validateWorkRequestClientEntity(
-    updates.client_id !== undefined ? updates.client_id : existingTemplate.client_id,
-    targetEntityId
-  );
+
   if (data.entity) updates.entity_id = targetEntityId;
 
   const query = supabaseAdmin
@@ -3770,8 +3898,11 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
     });
   }
 
+  const updatedIsShared = updated.is_shared === true;
   return {
     ...updated,
+    is_shared: updatedIsShared,
+    isShared: updatedIsShared,
     entity:
       updated.entities?.code ||
       (updated.entity && updated.entity.length <= 4 ? updated.entity : null) ||
@@ -3779,18 +3910,49 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
   };
 };
 
-const deleteRetainerTemplate = async ({ entityId, id }) => {
-  let query = supabaseAdmin
+const deleteRetainerTemplate = async ({ entityId, id, user }) => {
+  // Read by id without an entity pre-filter; the existing scope decides how
+  // the caller is authorized.
+  const { data: existing, error: readError } = await supabaseAdmin
+    .from('retainer_templates')
+    .select('id, entity_id, is_shared')
+    .eq('id', id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (readError) {
+    throw new AppError({
+      statusCode: 500,
+      title: 'Database Error',
+      detail: 'Unable to delete retainer template',
+    });
+  }
+  if (!existing) return false;
+
+  if (existing.is_shared === true) {
+    if (!(await isUserEntitledToAllEntities(user))) {
+      throw new AppError({
+        statusCode: 403,
+        title: 'Forbidden',
+        detail: SHARED_TEMPLATE_FORBIDDEN_DETAIL,
+      });
+    }
+  } else {
+    if (!(await isUserEntitledToEntity(existing.entity_id, user))) {
+      return false;
+    }
+    if (entityId && entityId !== 'ALL' && existing.entity_id !== entityId) {
+      return false;
+    }
+  }
+
+  const { data, error } = await supabaseAdmin
     .from('retainer_templates')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
-    .is('deleted_at', null);
-
-  if (entityId && entityId !== 'ALL') {
-    query = query.eq('entity_id', entityId);
-  }
-
-  const { data, error } = await query.select('id').maybeSingle();
+    .is('deleted_at', null)
+    .select('id')
+    .maybeSingle();
 
   if (error) {
     throw new AppError({

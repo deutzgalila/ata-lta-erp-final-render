@@ -557,6 +557,7 @@ const deleteRetainerTemplate = async (req, res, next) => {
     const removed = await operationsService.deleteRetainerTemplate({
       entityId,
       id: req.params.templateId,
+      user: req.user,
     });
     if (!removed) {
       throw new AppError({
