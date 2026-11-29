@@ -731,7 +731,14 @@ export interface RetainerGenerateOverrides {
   tasks?: RetainerGenerateTaskOverride[];
 }
 
+export type GenerateTargetEntity = 'ATA' | 'LTA';
+
 export interface RetainerGenerateInput {
+  /**
+   * Explicit target entity for a client-less shared template. Only sent when no
+   * client is selected; otherwise the effective client decides the entity.
+   */
+  entity?: GenerateTargetEntity;
   period_label?: string | null;
   periodLabel?: string | null;
   overrides?: RetainerGenerateOverrides;

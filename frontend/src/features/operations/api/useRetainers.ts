@@ -46,6 +46,11 @@ export function useRetainerTemplates(options?: {
 
 export interface GenerateRetainerVariables {
   templateId: string;
+  /**
+   * Explicit target entity for a client-less shared template. Only sent when no
+   * client is selected; otherwise the effective client decides the entity.
+   */
+  entity?: 'ATA' | 'LTA';
   period_label?: string | null;
   periodLabel?: string | null;
   overrides?: RetainerGenerateOverrides;
@@ -61,13 +66,13 @@ export function useRetainerMutations() {
     ApiError,
     GenerateRetainerVariables
   >({
-    mutationFn: async ({ templateId, period_label, periodLabel, overrides }) => {
+    mutationFn: async ({ templateId, entity, period_label, periodLabel, overrides }) => {
       const label = period_label ?? periodLabel ?? undefined;
       const res = await apiRequest<{ data: RetainerGenerateResponse }>(
         `/operations/templates/${templateId}/generate`,
         {
           method: 'POST',
-          body: JSON.stringify({ period_label: label, overrides }),
+          body: JSON.stringify({ entity, period_label: label, overrides }),
         }
       );
       return res.data;

@@ -758,7 +758,11 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
       expect(screen.getByText(/Team Governance/i)).toBeInTheDocument();
     });
 
-    it('scopes target clients by template entity, displays unmapped assignee alert for pre-assigned task users outside project team, and auto-clears alert when user is added to Team Governance', async () => {
+    it('scopes target clients by the active workspace entity (not template provenance), displays unmapped assignee alert for pre-assigned task users outside project team, and auto-clears alert when user is added to Team Governance', async () => {
+      // The client list follows the active workspace, not the template's
+      // provenance entity. Work in the LTA workspace so the LTA client is listed.
+      useSessionStore.getState().setActiveEntity('LTA');
+
       // Create a mock template with a pre-assigned assignee (e.g. u-staff-1) and entity LTA
       const otherTemplateWithAssignee: RetainerTemplate = {
         id: 'tpl-other-lta-scoped',
@@ -812,7 +816,7 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
         { wrapper }
       );
 
-      // Verify Client select: since template is LTA, only LTA client (BioHealth Pharma Corp) should be listed, NOT Acme Advisory Group (ATA)
+      // Verify Client select: since the active workspace is LTA, only LTA client (BioHealth Pharma Corp) should be listed, NOT Acme Advisory Group (ATA)
       const clientSelect = await screen.findByTestId('other-template-client-select');
       expect(clientSelect).toBeInTheDocument();
 

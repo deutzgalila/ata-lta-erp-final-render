@@ -75,6 +75,8 @@ export function RetainerGenerateModal({
   const [clientId, setClientId] = useState<string>('');
   const [clientSearch, setClientSearch] = useState<string>('');
   const [clientSort, setClientSort] = useState<ClientSortOption>(DEFAULT_CLIENT_SORT);
+  const [targetEntity, setTargetEntity] = useState<'ATA' | 'LTA' | ''>('');
+  const [clientError, setClientError] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState<string>('');
   const [priority, setPriority] = useState<Priority>('Normal');
   const [assignedTo, setAssignedTo] = useState<string | null>(null);
@@ -86,8 +88,6 @@ export function RetainerGenerateModal({
   const { data: templates = [], isLoading: isTemplatesLoading } =
     useRetainerTemplates({ enabled: isOpen });
   const { data: clients = [] } = useClients(undefined, { enabled: isOpen });
-  const duplicateClientIds = useMemo(() => getDuplicateClientIds(clients), [clients]);
-  const sortedClients = useMemo(() => sortClients(clients, clientSort), [clients, clientSort]);
 
   const { data: team = [] } = useTeam();
   const { data: usersData = [] } = useUsersList({ enabled: isOpen });
@@ -120,16 +120,81 @@ export function RetainerGenerateModal({
 
   const selectedTemplate = templates.find((t) => t.id === templateId);
 
+  const isSharedTemplate = Boolean(
+    selectedTemplate?.isShared ?? selectedTemplate?.is_shared
+  );
+  const templateDefaultClientId = selectedTemplate
+    ? selectedTemplate.clientId || selectedTemplate.client_id || ''
+    : '';
+
+  const templateEntity = useMemo<'ATA' | 'LTA' | null>(() => {
+    if (!selectedTemplate) return null;
+    if (selectedTemplate.entity === 'ATA' || selectedTemplate.entity === 'LTA') {
+      return selectedTemplate.entity;
+    }
+    if (
+      selectedTemplate.entities?.code === 'ATA' ||
+      selectedTemplate.entities?.code === 'LTA'
+    ) {
+      return selectedTemplate.entities.code;
+    }
+    const resolved = resolveEntityCodeFromUUID(selectedTemplate.entity_id);
+    return resolved === 'ATA' || resolved === 'LTA' ? resolved : null;
+  }, [selectedTemplate]);
+
+  // A shared template has no target entity of its own (its entity is only
+  // provenance). Default the target to the active workspace, and require the
+  // user to choose when the workspace is ALL.
+  const clientScopeEntity: 'ATA' | 'LTA' | null = isSharedTemplate
+    ? targetEntity || null
+    : templateEntity;
+
+  const eligibleClients = useMemo(() => {
+    if (!clientScopeEntity) return clients;
+    return clients.filter(
+      (c) => !c.entity || c.entity === clientScopeEntity || c.entity === 'BOTH'
+    );
+  }, [clients, clientScopeEntity]);
+
+  const selectedClientRecord = clients.find((c) => c.id === clientId);
+  const selectedClientEntity: 'ATA' | 'LTA' | null =
+    selectedClientRecord?.entity === 'ATA' || selectedClientRecord?.entity === 'LTA'
+      ? selectedClientRecord.entity
+      : null;
+
+  // Effective client wins over the chosen/scoped entity for display, but the
+  // allowed client list follows the resolved target entity.
+  const resolvedTargetEntity: 'ATA' | 'LTA' | null =
+    selectedClientEntity || clientScopeEntity;
+
+  const duplicateClientIds = useMemo(
+    () => getDuplicateClientIds(eligibleClients),
+    [eligibleClients]
+  );
+  const sortedClients = useMemo(
+    () => sortClients(eligibleClients, clientSort),
+    [eligibleClients, clientSort]
+  );
+
   // Sync template defaults when template is selected
   useEffect(() => {
     if (!selectedTemplate) {
       setBlueprintTasks([]);
+      setTargetEntity('');
+      setClientError(null);
       return;
     }
 
-    if (selectedTemplate.clientId || selectedTemplate.client_id) {
-      setClientId(selectedTemplate.clientId || selectedTemplate.client_id || '');
-    }
+    const shared = Boolean(
+      selectedTemplate.isShared ?? selectedTemplate.is_shared
+    );
+    const workspaceEntity =
+      activeEntity === 'ATA' || activeEntity === 'LTA' ? activeEntity : '';
+
+    setClientId(selectedTemplate.clientId || selectedTemplate.client_id || '');
+    setClientError(null);
+    setTargetEntity(shared ? workspaceEntity : '');
+
     const tplPriority =
       selectedTemplate.priority ||
       selectedTemplate.defaultPriority ||
@@ -182,7 +247,19 @@ export function RetainerGenerateModal({
         };
       })
     );
-  }, [selectedTemplate]);
+  }, [selectedTemplate, activeEntity]);
+
+  // A default client from another entity must be cleared so the user explicitly
+  // selects a client that belongs to the resolved target entity.
+  useEffect(() => {
+    if (!clientId || clients.length === 0) return;
+    if (eligibleClients.some((c) => c.id === clientId)) return;
+
+    setClientId('');
+    if (isSharedTemplate) {
+      setClientError('Select a client for this entity.');
+    }
+  }, [clientId, clients.length, eligibleClients, isSharedTemplate]);
 
   // ID normalizer for case-insensitive and trimmed ID matching
   const normId = (id: string | null | undefined) => String(id || '').trim().toLowerCase();
@@ -262,6 +339,21 @@ export function RetainerGenerateModal({
       return;
     }
 
+    // Shared templates carry no target entity of their own. Without a client the
+    // generator needs an explicit entity, and a template that declares a client
+    // must still target a client of the resolved entity.
+    if (isSharedTemplate && !clientId) {
+      if (templateDefaultClientId) {
+        setClientError('Select a client for this entity.');
+        setError('Select a client for this entity.');
+        return;
+      }
+      if (!clientScopeEntity) {
+        setError('Select a target entity (ATA or LTA).');
+        return;
+      }
+    }
+
     // Mandatory Manager Lead governance
     if (!assignedTo) {
       setManagerError('Manager is required to generate work requests.');
@@ -284,6 +376,7 @@ export function RetainerGenerateModal({
 
     setError(null);
     setManagerError(null);
+    setClientError(null);
 
     await runBlockingAction({
       title: 'Generating Work Requests',
@@ -291,9 +384,15 @@ export function RetainerGenerateModal({
       apiCall: async () => {
         return await generateFromTemplate({
           templateId,
+          // Explicit entity is only needed when no client is selected; the
+          // effective client is authoritative otherwise.
+          entity:
+            !clientId && isSharedTemplate && clientScopeEntity
+              ? clientScopeEntity
+              : undefined,
           period_label: periodLabel.trim() || undefined,
           overrides: {
-            clientId: clientId || selectedTemplate?.clientId || selectedTemplate?.client_id || undefined,
+            clientId: clientId || undefined,
             priority,
             dueDate,
             assignedTo,
@@ -341,7 +440,10 @@ export function RetainerGenerateModal({
             Generate from Retainer Template
           </DialogTitle>
           <DialogDescription className="text-xs tabular-nums text-[#475569] pt-1">
-            Create recurring work requests with full project team governance and scoped tasks.
+            Create recurring work requests with full project team governance and scoped tasks.{' '}
+            <span className="font-medium text-[#1E293B]" data-testid="target-entity-label">
+              Target Entity: {resolvedTargetEntity || 'Not selected'}
+            </span>
           </DialogDescription>
         </DialogHeader>
 
@@ -425,7 +527,11 @@ export function RetainerGenerateModal({
               </label>
               <Select
                 value={clientId || 'all'}
-                onValueChange={(val) => setClientId(val === 'all' ? '' : val)}
+                onValueChange={(val) => {
+                  setClientId(val === 'all' ? '' : val);
+                  setClientError(null);
+                  if (error) setError(null);
+                }}
               >
                 <SelectTrigger className="h-9 bg-[#FFFFFF] border-[#E2E8F0] rounded-[6px] text-xs text-[#1E293B]" data-testid="client-select">
                   <SelectValue placeholder="All retainer clients" />
@@ -472,6 +578,60 @@ export function RetainerGenerateModal({
                   })()}
                 </SelectContent>
               </Select>
+              {clientError && (
+                <span
+                  className="text-xs tabular-nums text-[#DC2626] block"
+                  data-testid="client-error"
+                >
+                  {clientError}
+                </span>
+              )}
+              {isSharedTemplate && !clientId && (
+                <div className="space-y-1 pt-1">
+                  <label className="text-xs tracking-normal text-[#475569] block">
+                    Target Entity <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <Select
+                    value={targetEntity || 'unselected'}
+                    onValueChange={(val) => {
+                      const next = val === 'ATA' || val === 'LTA' ? val : '';
+                      setTargetEntity(next);
+                      setClientError(null);
+                      if (error) setError(null);
+
+                      // Restore the template's default client when it belongs
+                      // to the newly chosen entity.
+                      if (next && templateDefaultClientId) {
+                        const defaultClient = clients.find(
+                          (c) => c.id === templateDefaultClientId
+                        );
+                        if (
+                          defaultClient &&
+                          (!defaultClient.entity ||
+                            defaultClient.entity === next ||
+                            defaultClient.entity === 'BOTH')
+                        ) {
+                          setClientId(defaultClient.id);
+                        }
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-9 bg-[#FFFFFF] border-[#E2E8F0] rounded-[6px] text-xs text-[#1E293B]"
+                      data-testid="target-entity-select"
+                    >
+                      <SelectValue placeholder="Select entity..." />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-[8px] border-[#E2E8F0] bg-[#FFFFFF]">
+                      <SelectItem value="unselected" disabled className="text-xs">
+                        Select entity...
+                      </SelectItem>
+                      <SelectItem value="ATA" className="text-xs">ATA</SelectItem>
+                      <SelectItem value="LTA" className="text-xs">LTA</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
 
             {/* Due Date Override */}

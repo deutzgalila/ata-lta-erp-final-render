@@ -33,7 +33,6 @@ import {
 import { ClientSelectOptionContent } from '@/components/ui/client-select-option';
 import { useTeam, type TeamMember } from '../api/useTeam';
 import { useUsersList } from '@/features/admin/api/useUsers';
-import { resolveEntityCodeFromUUID } from '@/lib/realtime';
 import { AssignerSelect } from './AssignerSelect';
 import { TaskTypeBadge } from '../lib/taskTypes';
 import { runBlockingAction } from './BlockingActionModal';
@@ -138,24 +137,23 @@ export function OtherTemplateGenerateModal({
 
   const selectedTemplate = otherTemplates.find((t) => t.id === templateId);
 
-  const selectedTemplateEntity = useMemo(() => {
-    if (!selectedTemplate) return null;
-    if (selectedTemplate.entity === 'ATA' || selectedTemplate.entity === 'LTA') return selectedTemplate.entity;
-    if ((selectedTemplate as any).entities?.code === 'ATA' || (selectedTemplate as any).entities?.code === 'LTA') {
-      return (selectedTemplate as any).entities.code;
-    }
-    return resolveEntityCodeFromUUID(selectedTemplate.entity_id);
-  }, [selectedTemplate]);
+  // The other-template flow always requires a client, so the workspace entity
+  // (not the template's provenance) scopes the client list. An ALL workspace
+  // lists clients from both entities and lets the client decide the target.
+  const workspaceEntity: 'ATA' | 'LTA' | null =
+    activeEntity === 'ATA' || activeEntity === 'LTA' ? activeEntity : null;
 
-  // Scoped clients by selected template entity
+  // Scoped clients by active workspace entity
   const scopedClients = useMemo(() => {
-    if (selectedTemplateEntity === 'ATA' || selectedTemplateEntity === 'LTA') {
-      return clients.filter((c) => !c.entity || c.entity === selectedTemplateEntity);
+    if (workspaceEntity) {
+      return clients.filter(
+        (c) => !c.entity || c.entity === workspaceEntity || c.entity === 'BOTH'
+      );
     }
     return clients;
-  }, [clients, selectedTemplateEntity]);
+  }, [clients, workspaceEntity]);
 
-  // Reset clientId if selected client is not allowed for the template entity
+  // Reset clientId if the selected client is not allowed in the active workspace
   useEffect(() => {
     if (clientId && scopedClients.length > 0) {
       const isAllowed = scopedClients.some((c) => c.id === clientId);
@@ -163,7 +161,13 @@ export function OtherTemplateGenerateModal({
         setClientId('');
       }
     }
-  }, [selectedTemplateEntity, scopedClients, clientId]);
+  }, [scopedClients, clientId]);
+
+  const selectedClientRecord = clients.find((c) => c.id === clientId);
+  const resolvedTargetEntity: 'ATA' | 'LTA' | null =
+    selectedClientRecord?.entity === 'ATA' || selectedClientRecord?.entity === 'LTA'
+      ? selectedClientRecord.entity
+      : workspaceEntity;
 
   // Sync template description and tasks when selected
   useEffect(() => {
@@ -397,7 +401,10 @@ export function OtherTemplateGenerateModal({
             Generate from Other Template
           </DialogTitle>
           <DialogDescription className="text-xs tabular-nums text-[#475569] pt-1">
-            Create an ad-hoc work request with client assignment, manager lead governance, and scoped tasks.
+            Create an ad-hoc work request with client assignment, manager lead governance, and scoped tasks.{' '}
+            <span className="font-medium text-[#1E293B]" data-testid="target-entity-label">
+              Target Entity: {resolvedTargetEntity || 'Not selected'}
+            </span>
           </DialogDescription>
         </DialogHeader>
 
