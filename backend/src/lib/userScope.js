@@ -90,7 +90,7 @@ const isUserEntitledToEntity = async (entityIdOrCode, user) => {
 /**
  * Check whether a user is entitled to every entity in the system.
  * True for 'ALL' scope and for an unrestricted Admin with an empty entity list;
- * otherwise every entity code must satisfy isUserEntitledToEntity.
+ * otherwise every entity must satisfy isUserEntitledToEntity.
  * Fails closed on database errors.
  */
 const isUserEntitledToAllEntities = async (user) => {
@@ -102,10 +102,12 @@ const isUserEntitledToAllEntities = async (user) => {
   if (userEntities.length === 0 && user.role === 'Admin') return true;
 
   // Paginated fetch fails closed (AppError 500) and cannot be silently truncated.
-  const entities = await fetchInPages(() => supabaseAdmin.from('entities').select('code'));
+  // Select the UUID id too: `entities.id` is a uuid column, so passing a code
+  // into isUserEntitledToEntity's id lookup would fail PostgREST's type cast.
+  const entities = await fetchInPages(() => supabaseAdmin.from('entities').select('id, code'));
 
   for (const entity of entities || []) {
-    if (!(await isUserEntitledToEntity(entity && entity.code, user))) {
+    if (!(await isUserEntitledToEntity(entity && entity.id, user))) {
       return false;
     }
   }
