@@ -1,6 +1,6 @@
 ---
 module: clients
-contract_version: 2.0.0
+contract_version: 2.1.0
 frozen_at: 2026-10-05
 frozen_by: UAT-CL1-Freeze
 base_url: /v1/clients
@@ -102,7 +102,14 @@ Lists clients matching filter criteria with pagination and related contact/compa
         {
           "id": "rc-1",
           "relatedClientId": "c2222222-2222-2222-2222-222222222222",
-          "relationship": "Parent Company"
+          "relationship": "Parent Company",
+          "relatedClient": {
+            "id": "c2222222-2222-2222-2222-222222222222",
+            "name": "Acme Logistics Ltd.",
+            "clientNumber": "CL-000123",
+            "entity": "ATA",
+            "status": "Active"
+          }
         }
       ]
     }
@@ -116,6 +123,22 @@ Lists clients matching filter criteria with pagination and related contact/compa
 }
 ```
 
+#### Related Client Summary (since `2.1.0`)
+
+Each `relatedCompanies[]` entry on `GET /v1/clients` and `GET /v1/clients/:id` carries an additive `relatedClient` field:
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | UUID | Related client record ID (same value as `relatedClientId`) |
+| `name` | string | Registered client name |
+| `clientNumber` | string \| null | Generated client number; `null` when unset |
+| `entity` | string \| null | Resolved entity code (`ATA` or `LTA`) of the related client |
+| `status` | string \| null | Related client lifecycle status (e.g. `Active`, `Inactive`, `Archived`) |
+
+`relatedClient` is `null` when the related client cannot be resolved or when the caller is **not entitled to that related client's entity**. The filter is applied per related company, so a caller may receive `relatedClient: null` for a foreign-entity affiliate while still receiving the rest of the client record. This lets the affiliate picker render names without leaking cross-entity client data.
+
+`relatedClient` is read-only and response-only: it is ignored if supplied in a create/update body. Create and update responses (`POST /v1/clients`, `PUT /v1/clients/:id`) return `relatedClient: null` until the record is re-read.
+
 ---
 
 ### 2.3 `GET /v1/clients/:id`
@@ -126,7 +149,7 @@ Retrieves a single client record with contact details and related companies.
   | Param | Type | Required | Description |
   | :--- | :--- | :---: | :--- |
   | `includeArchived` | boolean | No | If `true`, returns record even if archived/deleted |
-- **Response Shape (200 OK):** Single client object wrapped in `{ data: Client }`.
+- **Response Shape (200 OK):** Single client object wrapped in `{ data: Client }`. Includes the same entitlement-filtered `relatedCompanies[].relatedClient` summary described in §2.2 (since `2.1.0`).
 - **Error Responses:** 404 Not Found if client does not exist or belongs to another entity.
 
 ---
@@ -167,6 +190,8 @@ Creates a new client record.
   "relationship": "string (max 100, optional)"
 }
 ```
+
+`relatedClient` is not part of the write schema. It is derived on read (§2.2) and is always `null` in the `POST`/`PUT` response.
 
 - **Response (201 Created):** `{ data: Client }`.
 - **Errors:**
