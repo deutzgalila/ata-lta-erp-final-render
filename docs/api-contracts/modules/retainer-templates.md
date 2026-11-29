@@ -1,8 +1,8 @@
 ---
 module: retainer-templates
 contract_version: 2.1.0
-frozen_at: 2026-10-04
-frozen_by: P0-H
+frozen_at: 2026-11-30
+frozen_by: entity-agnostic-templates-2026-11-30
 base_url: /v1/operations/templates
 ---
 
@@ -40,13 +40,18 @@ Lists active (non-deleted) retainer templates for the current entity.
 - **Events Emitted:** None.
 
 #### Scope Filter (since `2.1.0`)
-When `X-Active-Entity` names a specific entity, the result set is the union:
+When the active entity is a single entity (`ATA` or `LTA`), the result set is the union:
 
 ```
 is_shared = true OR entity_id = <active entity>
 ```
 
-When the header is omitted or `ALL`, no scope filter is applied. Shared templates therefore appear in both entity workspaces, and a scoped template appears only in its own.
+Shared templates therefore appear in both entity workspaces, and a scoped template appears only in its own.
+
+An **omitted `X-Active-Entity` header is not the same as an explicit `ALL`**:
+
+- **Omitted header** — resolves to `ALL` only when the caller is entitled to both ATA and LTA (or holds `ALL`). Otherwise it resolves to the first real entity in the caller's entitlements, and the `is_shared OR entity_id = …` filter above still applies.
+- **Explicit `ALL`** — skips the scope filter entirely (the module passes the `ALL` sentinel and builds no `entity_id` predicate), but requires the same both-entity entitlement. A caller entitled to only one entity receives **`403 Forbidden` — "Consolidated view requires access to both ATA and LTA entities"**.
 
 #### Response (200 OK)
 Returns `{ data: Template[] }`. Each template object carries both spellings of the scope flag:
@@ -55,7 +60,7 @@ Returns `{ data: Template[] }`. Each template object carries both spellings of t
 | :--- | :--- | :--- |
 | `is_shared` | boolean | Database column spelling |
 | `isShared` | boolean | Camel-case alias; always equal to `is_shared` |
-| `entity` | string \| null | Resolved entity code of `entity_id` (provenance for shared templates) |
+| `entity` | string \| null | Entity code, or the entity UUID if the code cannot be resolved (provenance for shared templates) |
 
 ---
 
@@ -73,7 +78,7 @@ Creates a new retainer template.
 | `description` | string (max 2000) \| null | No | — | Template description |
 | `clientId` / `client_id` | UUID \| null | No | — | Associated client ID |
 | `isShared` / `is_shared` | boolean | No | `false` (scoped) | Cross-entity scope. See §2.2.1. |
-| `entity` | enum (`ATA`, `LTA`) | No | Explicit target, else active entity | Scope entity for a scoped template; provenance entity for a shared one |
+| `entity` | enum (`ATA`, `LTA`) | No | Explicit `entity` → client's entity (shared only) → middleware fallback | Scope entity for a scoped template; provenance entity for a shared one. The middleware fallback is the caller's first entitled entity (under an `ALL` header there is no active entity) |
 | `templateType` / `template_type` | enum (`retainer`, `other`) | No | `retainer` | Template kind |
 | `schedule` | string (max 50) \| null | No | — | Schedule description |
 | `priority` | string (max 50) \| null | No | `Normal` | Default WR priority |
@@ -93,7 +98,9 @@ Creates a new retainer template.
 | Status | Code | Trigger Condition |
 | :--- | :--- | :--- |
 | `400 Bad Request` | `VALIDATION_ERROR` | Missing title/name or invalid recurrence enum value |
-| `403 Forbidden` | `FORBIDDEN` | Missing `retainers:edit` (Manager gets 403) |
+| `400 Bad Request` | `CLIENT_NOT_FOUND` | A shared template references a client that cannot be resolved |
+| `400 Bad Request` | `CLIENT_ENTITY_MISMATCH` | A scoped template's client belongs to a different entity |
+| `403 Forbidden` | `FORBIDDEN` | Missing `retainers:edit`; creating a shared template without entitlement to every entity; or a scoped template targeting an entity the caller cannot access |
 
 ---
 
@@ -108,7 +115,8 @@ Updates an existing retainer template.
 - **Omitted `isShared` / `is_shared` preserves the existing scope.** A template is never silently promoted or demoted by an unrelated update.
 - **Editing a template that is already shared requires entitlement to every entity.** Any edit affects every workspace.
 - **Promoting a scoped template to shared requires the same all-entity entitlement.** Missing it returns `403 FORBIDDEN`.
-- **Demoting a shared template to scoped requires a concrete target `entity_id`.** Omitted with no resolvable entity returns `400 VALIDATION_ERROR` (`TEMPLATE_ENTITY_REQUIRED`). A `shared → scoped` change also requires all-entity entitlement, because it edits a shared template.
+- **Demoting a shared template to scoped uses the `entity` field, not `entity_id`.** The PUT body accepts `entity` (`ATA` | `LTA`); unknown keys such as `entity_id` are stripped by request validation and ignored, so the API falls back to the template's existing entity. Omission therefore succeeds whenever the template already has an `entity_id`; `400 VALIDATION_ERROR` (`TEMPLATE_ENTITY_REQUIRED`) fires only when that fallback is null. A `shared → scoped` change also requires all-entity entitlement, because it edits a shared template.
+- **A target entity outside the caller's entitlement returns `403 FORBIDDEN`** — "No access to the template target entity".
 - **A scoped template must remain reachable by the caller.** A caller without entitlement to the template's current entity receives `404 NOT_FOUND`, and a scoped template from another entity is likewise `404` rather than `403` to avoid disclosing its existence.
 - **A shared template may reference a client from any entity;** a scoped template's client must belong to its own entity.
 - The response echoes `is_shared` and `isShared`.
@@ -148,7 +156,7 @@ A shared template carries no meaningful entity of its own, so the generated work
 1. **Explicit `entity`** in the request body. The caller must be entitled to it, else `403 FORBIDDEN`.
 2. **The effective client's entity** — `overrides.clientId` / `overrides.client_id`, else the template's `client_id`. An unknown client returns `400 CLIENT_NOT_FOUND`; a client in an entity the caller cannot access returns `403 FORBIDDEN`.
 3. **Required for a shared template with no client** — the request fails with `400 VALIDATION_ERROR` (`TARGET_ENTITY_REQUIRED`) rather than guessing.
-4. **Otherwise the template's own `entity_id`** — this is the normal scoped-template path and equals the active entity.
+4. **Otherwise the template's own `entity_id`.** This is the scoped-template fallback and needs no `entity` in the body. The service ignores the request's resolved entity and uses the template's own `entity_id`. The generate route calls `resolveEntity()` (without `allowAll`), so it always produces a concrete entity or fails; under an `ALL` header the middleware falls back to the caller's first entitled entity, and either entity may be the target.
 
 #### 2.5.2 Period Uniqueness (since `2.1.0`)
 Period labels are unique **per template and per target entity**: `(template_id, period_label, entity_id)`. The same shared template can therefore be generated for `FY-2026` in both ATA and LTA. Re-generating the same period into the same entity returns `409 CONFLICT`.
@@ -173,6 +181,7 @@ Returns the generated work request object with embedded `generation` metadata co
 | Status | Code | Trigger Condition |
 | :--- | :--- | :--- |
 | `400 Bad Request` | `VALIDATION_ERROR` | Invalid UUID or period label formatting |
+| `400 Bad Request` | `PERIOD_LABEL_REQUIRED` | Template recurrence is `annual` and no `period_label` / `periodLabel` is supplied |
 | `400 Bad Request` | `TARGET_ENTITY_REQUIRED` | Shared template with no client and no explicit `entity` |
 | `400 Bad Request` | `CLIENT_NOT_FOUND` | Effective client cannot be resolved |
 | `403 Forbidden` | `FORBIDDEN` | Missing `retainers:use`, or no access to the target entity |

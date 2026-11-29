@@ -1,8 +1,8 @@
 ---
 module: clients
 contract_version: 2.1.0
-frozen_at: 2026-10-05
-frozen_by: UAT-CL1-Freeze
+frozen_at: 2026-11-30
+frozen_by: entity-agnostic-templates-2026-11-30
 base_url: /v1/clients
 ---
 
@@ -132,7 +132,7 @@ Each `relatedCompanies[]` entry on `GET /v1/clients` and `GET /v1/clients/:id` c
 | `id` | UUID | Related client record ID (same value as `relatedClientId`) |
 | `name` | string | Registered client name |
 | `clientNumber` | string \| null | Generated client number; `null` when unset |
-| `entity` | string \| null | Resolved entity code (`ATA` or `LTA`) of the related client |
+| `entity` | string \| null | Entity code (`ATA` or `LTA`), or the entity UUID if the code cannot be resolved |
 | `status` | string \| null | Related client lifecycle status (e.g. `Active`, `Inactive`, `Archived`) |
 
 `relatedClient` is `null` when the related client cannot be resolved or when the caller is **not entitled to that related client's entity**. The filter is applied per related company, so a caller may receive `relatedClient: null` for a foreign-entity affiliate while still receiving the rest of the client record. This lets the affiliate picker render names without leaking cross-entity client data.
