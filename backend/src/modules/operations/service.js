@@ -3801,16 +3801,10 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
   }
 
   const existingIsShared = existingTemplate.is_shared === true;
+  const targetIsShared = data.isShared ?? data.is_shared ?? existingIsShared;
   let targetEntityId;
 
   if (existingIsShared) {
-    if (!(await isUserEntitledToAllEntities(user))) {
-      throw new AppError({
-        statusCode: 403,
-        title: 'Forbidden',
-        detail: SHARED_TEMPLATE_FORBIDDEN_DETAIL,
-      });
-    }
     targetEntityId = data.entity
       ? await resolveEntityId(data.entity)
       : existingTemplate.entity_id;
@@ -3823,9 +3817,6 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
 
     if (data.entity) {
       targetEntityId = await resolveEntityId(data.entity);
-      if (!(await isUserEntitledToEntity(targetEntityId, user))) {
-        throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
-      }
     } else {
       if (entityId && entityId !== 'ALL' && existingTemplate.entity_id !== entityId) {
         throw new AppError({ statusCode: 404, title: 'Not Found', detail: 'Retainer template not found' });
@@ -3834,8 +3825,22 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
     }
   }
 
-  const isShared = data.isShared ?? data.is_shared ?? existingIsShared;
-  if (!isShared && !targetEntityId) {
+  // Authorize the target scope, not the existing one. Editing a template that
+  // is already shared affects every workspace; promoting a scoped template to
+  // shared is the same privilege. Both require all-entity entitlement.
+  if (existingIsShared || targetIsShared) {
+    if (!(await isUserEntitledToAllEntities(user))) {
+      throw new AppError({
+        statusCode: 403,
+        title: 'Forbidden',
+        detail: SHARED_TEMPLATE_FORBIDDEN_DETAIL,
+      });
+    }
+  } else if (targetEntityId && !(await isUserEntitledToEntity(targetEntityId, user))) {
+    throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'No access to the template target entity' });
+  }
+
+  if (!targetIsShared && !targetEntityId) {
     throw new AppError({
       statusCode: 400,
       title: 'Validation Error',
@@ -3844,7 +3849,7 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
     });
   }
 
-  const updates = { updated_at: new Date().toISOString(), is_shared: isShared };
+  const updates = { updated_at: new Date().toISOString(), is_shared: targetIsShared };
 
   if (data.templateType !== undefined) updates.template_type = data.templateType;
   else if (data.template_type !== undefined) updates.template_type = data.template_type;
@@ -3865,7 +3870,7 @@ const updateRetainerTemplate = async ({ entityId, id, data, user }) => {
   const effectiveClientId =
     updates.client_id !== undefined ? updates.client_id : existingTemplate.client_id;
 
-  if (isShared) {
+  if (targetIsShared) {
     // Cross-entity default clients are allowed for shared templates.
     if (effectiveClientId && !(await resolveClientEntity(effectiveClientId))) {
       throw new AppError({

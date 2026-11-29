@@ -398,4 +398,97 @@ describe('Template sharing scope', () => {
       expect(stored.is_shared).toBe(false);
     });
   });
+
+  describe('(g) update authorizes the target scope', () => {
+    it('forbids an ATA-only manager from promoting their scoped template to shared', async () => {
+      seedTemplate({
+        id: 'tpl-promote-forbidden',
+        entity_id: 'ent-ata',
+        name: 'ATA Scoped Promote',
+        is_shared: false,
+      });
+
+      const res = await request(app)
+        .put('/v1/operations/templates/tpl-promote-forbidden')
+        .set('Authorization', `Bearer ${ataOnlyManagerToken}`)
+        .set('X-Active-Entity', 'ATA')
+        .send({ isShared: true });
+
+      expect(res.status).toBe(403);
+      expect(res.body.title).toMatch(/forbidden/i);
+
+      const stored = mockTables.retainer_templates.get('tpl-promote-forbidden');
+      expect(stored.is_shared).toBe(false);
+      expect(stored.entity_id).toBe('ent-ata');
+    });
+
+    it('allows an all-entity manager to promote a scoped template to shared', async () => {
+      seedTemplate({
+        id: 'tpl-promote-allowed',
+        entity_id: 'ent-ata',
+        name: 'ATA Scoped Promote Allowed',
+        is_shared: false,
+      });
+
+      const res = await request(app)
+        .put('/v1/operations/templates/tpl-promote-allowed')
+        .set('Authorization', `Bearer ${bothManagerToken}`)
+        .set('X-Active-Entity', 'ATA')
+        .send({ isShared: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.is_shared).toBe(true);
+      expect(res.body.data.isShared).toBe(true);
+
+      const stored = mockTables.retainer_templates.get('tpl-promote-allowed');
+      expect(stored.is_shared).toBe(true);
+      expect(stored.entity_id).toBe('ent-ata');
+    });
+
+    it('allows an all-entity manager to scope a shared template to an explicit entity', async () => {
+      seedTemplate({
+        id: 'tpl-demote-explicit',
+        entity_id: 'ent-ata',
+        name: 'Shared Demote',
+        is_shared: true,
+      });
+
+      const res = await request(app)
+        .put('/v1/operations/templates/tpl-demote-explicit')
+        .set('Authorization', `Bearer ${bothManagerToken}`)
+        .set('X-Active-Entity', 'LTA')
+        .send({ isShared: false, entity: 'LTA' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.is_shared).toBe(false);
+      expect(res.body.data.isShared).toBe(false);
+      expect(res.body.data.entity).toBe('LTA');
+
+      const stored = mockTables.retainer_templates.get('tpl-demote-explicit');
+      expect(stored.is_shared).toBe(false);
+      expect(stored.entity_id).toBe('ent-lta');
+    });
+
+    it('rejects scoping a shared template without a target entity', async () => {
+      seedTemplate({
+        id: 'tpl-shared-no-entity',
+        entity_id: null,
+        name: 'Shared Without Provenance',
+        is_shared: true,
+      });
+
+      const res = await request(app)
+        .put('/v1/operations/templates/tpl-shared-no-entity')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('X-Active-Entity', 'ATA')
+        .send({ isShared: false });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('TEMPLATE_ENTITY_REQUIRED');
+
+      const stored = mockTables.retainer_templates.get('tpl-shared-no-entity');
+      expect(stored.is_shared).toBe(true);
+      expect(stored.entity_id).toBeNull();
+    });
+  });
 });
