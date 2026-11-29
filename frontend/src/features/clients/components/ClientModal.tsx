@@ -20,10 +20,11 @@ import {
 import {
   useCreateClient,
   useUpdateClient,
-  useClientsList,
+  useAffiliateClients,
   useRegisteredUsers,
 } from '../api/useClients';
 import { useSessionStore } from '@/lib/session';
+import { useDebounce } from '@/lib/useDebounce';
 import {
   formatTin,
   formatRdoCode,
@@ -33,9 +34,10 @@ import {
 } from '../lib/formatters';
 import {
   getDuplicateClientIds,
-  matchesClientSearch,
   sortClients,
+  clientSortToServerParams,
   DEFAULT_CLIENT_SORT,
+  type ClientSelectItemLike,
   type ClientSortOption,
 } from '../lib/clientSelectUtils';
 import { ClientSelectOptionContent, ClientSelectSearchHeader } from '@/components/ui/client-select-option';
@@ -71,19 +73,41 @@ export function ClientModal({
   const { createWithBlocking } = useCreateClient();
   const { updateWithBlocking } = useUpdateClient();
 
-  // Queries for registered users (Point of Contact) and existing clients (Affiliates)
+  // Queries for registered users (Point of Contact) and the affiliate picker.
+  // The affiliate picker searches the whole directory server-side so clients
+  // beyond the first page are reachable; results are capped at 50 rows.
   const { data: registeredUsers = [] } = useRegisteredUsers();
-  const { data: clientsData } = useClientsList({ limit: 100 });
-  const allClients = clientsData?.data || [];
+
   const [relatedSearch, setRelatedSearch] = useState('');
+  const debouncedRelatedSearch = useDebounce(relatedSearch, 300);
+  const trimmedRelatedSearch = debouncedRelatedSearch.trim();
   const [relatedSort, setRelatedSort] = useState<ClientSortOption>(DEFAULT_CLIENT_SORT);
+
+  const { data: clientsData, isFetching: isAffiliateFetching } = useAffiliateClients({
+    search: trimmedRelatedSearch || undefined,
+    ...clientSortToServerParams(relatedSort),
+    enabled: isOpen,
+  });
+  const allClients = React.useMemo(() => clientsData?.data ?? [], [clientsData]);
+  const totalAffiliateMatches = clientsData?.meta?.total ?? 0;
+
+  // Summaries for every selected affiliate, seeded from the enriched
+  // `relatedCompanies[].relatedClient` and updated on selection. Radix needs a
+  // matching item to render the trigger label, so this keeps the label stable
+  // once the client drops out of the current server result page.
+  const [selectedAffiliates, setSelectedAffiliates] = useState<
+    Map<string, ClientSelectItemLike>
+  >(() => new Map());
+
   const duplicateClientIds = React.useMemo(() => getDuplicateClientIds(allClients), [allClients]);
   const availableClients = React.useMemo(() => {
-    const list = allClients
-      .filter((c) => c.id !== client?.id)
-      .filter((c) => matchesClientSearch(c, relatedSearch));
+    const list = allClients.filter((c) => c.id !== client?.id);
+    // The server already sorts; sorting the returned page locally keeps the
+    // page presentation consistent with the rest of the module.
     return sortClients(list, relatedSort);
-  }, [allClients, client?.id, relatedSearch, relatedSort]);
+  }, [allClients, client?.id, relatedSort]);
+
+  const hasMoreAffiliateMatches = totalAffiliateMatches > allClients.length;
 
   const isEditing = Boolean(client);
 
@@ -151,6 +175,15 @@ export function ClientModal({
     }
     setRelatedSearch('');
     setRelatedSort(DEFAULT_CLIENT_SORT);
+    // Seed the affiliate label cache from the enriched related-company
+    // summaries so existing affiliations never render as raw UUIDs.
+    const seededAffiliates = new Map<string, ClientSelectItemLike>();
+    for (const rc of client?.relatedCompanies ?? []) {
+      if (rc.relatedClient?.id) {
+        seededAffiliates.set(rc.relatedClient.id, rc.relatedClient);
+      }
+    }
+    setSelectedAffiliates(seededAffiliates);
     setErrors({});
   }, [client, isOpen, defaultEntity]);
 
@@ -256,6 +289,20 @@ export function ClientModal({
         return updated;
       });
     }
+  };
+
+  const handleRelatedClientSelect = (index: number, relatedClientId: string) => {
+    const picked =
+      allClients.find((c) => c.id === relatedClientId) ??
+      selectedAffiliates.get(relatedClientId);
+    if (picked) {
+      setSelectedAffiliates((prev) => {
+        const next = new Map(prev);
+        next.set(relatedClientId, picked);
+        return next;
+      });
+    }
+    handleRelatedCompanyChange(index, 'relatedClientId', relatedClientId);
   };
 
   const validateForm = (): boolean => {
@@ -808,9 +855,7 @@ export function ClientModal({
                     <div className="flex-1 min-w-[160px]">
                       <Select
                         value={rc.relatedClientId}
-                        onValueChange={(val) =>
-                          handleRelatedCompanyChange(index, 'relatedClientId', val)
-                        }
+                        onValueChange={(val) => handleRelatedClientSelect(index, val)}
                       >
                         <SelectTrigger
                           className={`text-xs  h-8 rounded-[8px] border-[#E2E8F0] bg-[#FFFFFF] text-[#1E293B] ${
@@ -828,10 +873,36 @@ export function ClientModal({
                             onSortChange={setRelatedSort}
                             placeholder="Search affiliate name or TIN..."
                           />
+                          {isAffiliateFetching && (
+                            <div
+                              className="px-2 py-1.5 text-[11px] text-[#475569]"
+                              data-testid="affiliate-searching-indicator"
+                            >
+                              Searching…
+                            </div>
+                          )}
+                          {!isAffiliateFetching && hasMoreAffiliateMatches && (
+                            <div
+                              className="px-2 py-1.5 text-[11px] text-[#475569]"
+                              data-testid="affiliate-overflow-hint"
+                            >
+                              Showing first {allClients.length} of {totalAffiliateMatches} —
+                              refine your search
+                            </div>
+                          )}
                           {availableClients.length === 0 ? (
-                            <SelectItem value="none" disabled className="text-xs">
-                              {relatedSearch ? 'No matching clients found' : 'No other clients available'}
-                            </SelectItem>
+                            !isAffiliateFetching && (
+                              <SelectItem
+                                value="none"
+                                disabled
+                                className="text-xs"
+                                data-testid="affiliate-empty-state"
+                              >
+                                {trimmedRelatedSearch
+                                  ? 'No matching clients found'
+                                  : 'No other clients available'}
+                              </SelectItem>
+                            )
                           ) : (
                             availableClients.map((c) => (
                               <SelectItem
@@ -849,35 +920,35 @@ export function ClientModal({
                               </SelectItem>
                             ))
                           )}
-                          {/* If rc.relatedClientId is set but not in availableClients, keep it visible */}
+                          {/* Keep the selected affiliate visible even when it is
+                              outside the current server result page. */}
                           {rc.relatedClientId &&
-                            !availableClients.some((c) => c.id === rc.relatedClientId) && (
-                              (() => {
-                                const matched = allClients.find((c) => c.id === rc.relatedClientId);
-                                return matched ? (
-                                  <SelectItem
-                                    key={rc.relatedClientId}
-                                    value={rc.relatedClientId}
-                                    className="hidden"
-                                    data-testid={`related-client-option-${rc.relatedClientId}`}
-                                  >
-                                    <ClientSelectOptionContent
-                                      client={matched}
-                                      isDuplicate={duplicateClientIds.has(matched.id)}
-                                      showEntity
-                                    />
-                                  </SelectItem>
-                                ) : (
-                                  <SelectItem
-                                    key={rc.relatedClientId}
-                                    value={rc.relatedClientId}
-                                    className="text-xs"
-                                  >
-                                    Client ID: {rc.relatedClientId}
-                                  </SelectItem>
-                                );
-                              })()
-                            )}
+                            !availableClients.some((c) => c.id === rc.relatedClientId) &&
+                            (() => {
+                              const selectedSummary = selectedAffiliates.get(rc.relatedClientId);
+                              return selectedSummary ? (
+                                <SelectItem
+                                  key={rc.relatedClientId}
+                                  value={rc.relatedClientId}
+                                  className="hidden"
+                                  data-testid={`related-client-option-${rc.relatedClientId}`}
+                                >
+                                  <ClientSelectOptionContent
+                                    client={selectedSummary}
+                                    isDuplicate={duplicateClientIds.has(selectedSummary.id)}
+                                    showEntity
+                                  />
+                                </SelectItem>
+                              ) : (
+                                <SelectItem
+                                  key={rc.relatedClientId}
+                                  value={rc.relatedClientId}
+                                  className="text-xs"
+                                >
+                                  Client ID: {rc.relatedClientId}
+                                </SelectItem>
+                              );
+                            })()}
                         </SelectContent>
                       </Select>
                     </div>

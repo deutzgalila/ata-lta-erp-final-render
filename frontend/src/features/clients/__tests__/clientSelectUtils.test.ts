@@ -8,6 +8,7 @@ import {
   matchesClientSearch,
   formatAutoDetectedClientDisplay,
   sortClients,
+  clientSortToServerParams,
   DEFAULT_CLIENT_SORT,
   CLIENT_SORT_OPTIONS,
   type ClientSelectItemLike,
@@ -228,6 +229,29 @@ describe('clientSelectUtils', () => {
     it('exports DEFAULT_CLIENT_SORT as id_asc and 8 valid options', () => {
       expect(DEFAULT_CLIENT_SORT).toBe('id_asc');
       expect(CLIENT_SORT_OPTIONS).toHaveLength(8);
+    });
+  });
+
+  describe('clientSortToServerParams', () => {
+    it.each([
+      ['id_asc', { sortBy: 'client_number', sortOrder: 'asc' }],
+      ['id_desc', { sortBy: 'client_number', sortOrder: 'desc' }],
+      ['name_asc', { sortBy: 'name', sortOrder: 'asc' }],
+      ['name_desc', { sortBy: 'name', sortOrder: 'desc' }],
+      ['tin_asc', { sortBy: 'tin', sortOrder: 'asc' }],
+      ['tin_desc', { sortBy: 'tin', sortOrder: 'desc' }],
+      ['rdo_asc', { sortBy: 'rdo_code', sortOrder: 'asc' }],
+      ['rdo_desc', { sortBy: 'rdo_code', sortOrder: 'desc' }],
+    ] as const)('maps %s to the server sort params', (sort, expected) => {
+      expect(clientSortToServerParams(sort)).toEqual(expected);
+    });
+
+    it('covers every sort option offered by the UI', () => {
+      for (const option of CLIENT_SORT_OPTIONS) {
+        const params = clientSortToServerParams(option.value);
+        expect(params.sortBy).toBeTruthy();
+        expect(['asc', 'desc']).toContain(params.sortOrder);
+      }
     });
   });
 });
