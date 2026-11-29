@@ -459,8 +459,8 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
       expect(typeSelect0).toHaveValue('documents');
     });
 
-    it('renders Operating Entity toggle when activeEntity is ALL, omits when ATA or LTA, and includes entity in submission', async () => {
-      // 1. When activeEntity is 'ATA', toggle is omitted
+    it('always renders the entity scope selector, defaults dual-entity users to Both, and sends scoped entity on submission', async () => {
+      // 1. When activeEntity is 'ATA', the selector is still rendered and Both is the default
       useSessionStore.getState().setSession({
         user: { id: 'u-admin-1', role: 'Admin', email: 'alice@ata-lta.ph', name: 'Alice', departments: [], entities: ['ATA', 'LTA'] },
         permissions: ['retainers:edit'],
@@ -473,10 +473,14 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
         { wrapper }
       );
 
-      expect(screen.queryByTestId('other-template-entity-toggle')).toBeNull();
+      expect(screen.getByTestId('other-template-entity-toggle')).toBeInTheDocument();
+      expect(screen.getByTestId('other-template-entity-both')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
       unmount();
 
-      // 2. When activeEntity is 'ALL', toggle is rendered
+      // 2. When activeEntity is 'ALL', the selector is rendered the same way
       useSessionStore.getState().setSession({
         user: { id: 'u-admin-1', role: 'Admin', email: 'alice@ata-lta.ph', name: 'Alice', departments: [], entities: ['ATA', 'LTA'] },
         permissions: ['retainers:edit'],
@@ -516,6 +520,7 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
         );
         expect(postCall).toBeDefined();
         const body = JSON.parse(postCall![1]!.body as string);
+        expect(body.isShared).toBe(false);
         expect(body.entity).toBe('LTA');
         expect(body.title).toBe('New Entity Scoped Template');
       });

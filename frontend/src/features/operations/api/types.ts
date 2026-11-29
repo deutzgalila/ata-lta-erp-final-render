@@ -445,10 +445,14 @@ export interface RetainerTemplateTask {
 
 export type TemplateType = 'retainer' | 'other';
 
+export type TemplateScope = 'BOTH' | 'ATA' | 'LTA';
+
 export interface RetainerTemplate {
   id: string;
   entity_id: string;
   entity?: EntityCode;
+  isShared?: boolean;
+  is_shared?: boolean;
   name: string;
   title?: string;
   description: string | null;
@@ -744,6 +748,8 @@ export interface CreateRetainerTemplateInput {
   template_type?: TemplateType;
   templateType?: TemplateType;
   entity?: 'ATA' | 'LTA';
+  isShared?: boolean;
+  is_shared?: boolean;
   clientId?: string | null;
   client_id?: string | null;
   schedule?: string | null;

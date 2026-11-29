@@ -4,6 +4,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import OperationsPage from '@/routes/operations';
+import { RetainerTemplateModal } from '../components/RetainerTemplateModal';
 import { useBlockingModalStore } from '../components/BlockingActionModal';
 import { useSessionStore } from '@/lib/session';
 import type { RetainerTemplate } from '../api/types';
@@ -352,6 +353,40 @@ describe('Retainer Templates Engine & Details Modal Tests', () => {
           c[1]?.method === 'DELETE'
       );
       expect(deleteCall).toBeDefined();
+    });
+  });
+
+  it('defaults new retainer templates to Both scope and submits isShared: true without entity', async () => {
+    const { wrapper } = createHarness();
+    render(<RetainerTemplateModal template={null} isOpen={true} onClose={vi.fn()} />, {
+      wrapper,
+    });
+
+    expect(screen.getByTestId('retainer-template-entity-both')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.change(screen.getByTestId('template-name-input'), {
+      target: { value: 'Both Entities Retainer' },
+    });
+    fireEvent.change(screen.getByTestId('task-title-input-0'), {
+      target: { value: 'Review books' },
+    });
+    fireEvent.click(screen.getByTestId('template-modal-submit-btn'));
+
+    await waitFor(() => {
+      const postCall = vi
+        .mocked(global.fetch)
+        .mock.calls.find(
+          (c) =>
+            String(c[0]).includes('/operations/templates') &&
+            c[1]?.method === 'POST'
+        );
+      expect(postCall).toBeDefined();
+      const body = JSON.parse(postCall![1]!.body as string);
+      expect(body.isShared).toBe(true);
+      expect('entity' in body).toBe(false);
     });
   });
 

@@ -50,6 +50,7 @@ import type {
   CreatablePhase,
   Priority,
   RecurrenceType,
+  TemplateScope,
 } from '@/features/operations/api/types';
 
 export interface RetainerTemplateModalProps {
@@ -63,10 +64,24 @@ export interface RetainerTemplateModalProps {
 
 const DRAFT_STORAGE_KEY = 'erp_retainer_template_draft_new';
 
+function resolveDefaultScope(canShare: boolean, activeEntity: string | null): TemplateScope {
+  if (canShare) return 'BOTH';
+  return activeEntity === 'LTA' ? 'LTA' : 'ATA';
+}
+
+function clampScope(
+  scope: TemplateScope,
+  canShare: boolean,
+  fallback: TemplateScope
+): TemplateScope {
+  return !canShare && scope === 'BOTH' ? fallback : scope;
+}
+
 interface RetainerTemplateDraft {
   name: string;
   description: string;
-  entity: 'ATA' | 'LTA';
+  scope?: TemplateScope;
+  entity?: 'ATA' | 'LTA';
   clientId: string | null;
   schedule: string;
   priority: Priority;
@@ -87,6 +102,16 @@ export function RetainerTemplateModal({
   const canEditRetainers = usePermission('retainers:edit');
   const { createTemplate, updateTemplate } = useRetainerMutations();
   const activeEntity = useSessionStore((s) => s.activeEntity);
+  const userEntities = useSessionStore((state) => state.user?.entities);
+
+  const hasAllEntities = (userEntities ?? []).includes('ALL');
+  const canAccessATA = hasAllEntities || (userEntities ?? []).includes('ATA');
+  const canAccessLTA = hasAllEntities || (userEntities ?? []).includes('LTA');
+  const canShareTemplate = canAccessATA && canAccessLTA;
+  const noEntityInfo = !canAccessATA && !canAccessLTA;
+  const showATAScope = canAccessATA || noEntityInfo;
+  const showLTAScope = canAccessLTA || noEntityInfo;
+  const defaultScope = resolveDefaultScope(canShareTemplate, activeEntity);
 
   const isEditing = Boolean(template);
   const templateId = template?.id;
@@ -94,7 +119,7 @@ export function RetainerTemplateModal({
   // Form State
   const [isDirty, setIsDirty] = useState(false);
   const [hasDraftBanner, setHasDraftBanner] = useState(false);
-  const [entity, setEntity] = useState<'ATA' | 'LTA'>(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+  const [scope, setScope] = useState<TemplateScope>(defaultScope);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [clientId, setClientId] = useState<string | null>(defaultClientId || null);
@@ -113,12 +138,17 @@ export function RetainerTemplateModal({
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Client query scoped to template's entity
-  const { data: clientsData = [] } = useClients({ entity }, { enabled: isOpen });
+  // Client query scoped to the template's scope (BOTH lists every entity)
+  const clientQueryEntity = scope === 'BOTH' ? 'ALL' : scope;
+  const { data: clientsData = [] } = useClients(
+    { entity: clientQueryEntity },
+    { enabled: isOpen }
+  );
   const clients: ClientSummary[] = useMemo(() => {
     const rawList = Array.isArray(clientsData) ? clientsData : (clientsData as any)?.items ?? [];
-    return rawList.filter((c: ClientSummary) => !c.entity || c.entity === entity);
-  }, [clientsData, entity]);
+    if (scope === 'BOTH') return rawList;
+    return rawList.filter((c: ClientSummary) => !c.entity || c.entity === scope);
+  }, [clientsData, scope]);
   const duplicateClientIds = useMemo(() => getDuplicateClientIds(clients), [clients]);
   const sortedClients = useMemo(() => sortClients(clients, clientSort), [clients, clientSort]);
 
@@ -137,12 +167,12 @@ export function RetainerTemplateModal({
     }
   }, [focusNewTaskIndex, tasks.length]);
 
-  // Synchronize entity if activeEntity changes and creating new template
+  // Keep the scope aligned with the active entity when sharing is unavailable
   useEffect(() => {
-    if (!isEditing && activeEntity !== 'ALL') {
-      setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    if (!isEditing && !canShareTemplate && activeEntity !== 'ALL') {
+      setScope(activeEntity === 'LTA' ? 'LTA' : 'ATA');
     }
-  }, [activeEntity, isEditing]);
+  }, [activeEntity, isEditing, canShareTemplate]);
 
   // Initialize or restore form state
   useEffect(() => {
@@ -151,7 +181,16 @@ export function RetainerTemplateModal({
     if (isEditing && template) {
       setName(template.name || '');
       setDescription(template.description || '');
-      setEntity(template.entity === 'LTA' ? 'LTA' : 'ATA');
+      const editingIsShared = template.isShared === true || template.is_shared === true;
+      const templateEntity =
+        template.entity === 'LTA' || template.entities?.code === 'LTA' ? 'LTA' : 'ATA';
+      setScope(
+        clampScope(
+          editingIsShared ? 'BOTH' : templateEntity,
+          canShareTemplate,
+          defaultScope
+        )
+      );
       setClientId(template.client_id || template.clientId || null);
       setSchedule(template.schedule || 'monthly');
       setPriority(template.priority || 'Normal');
@@ -202,7 +241,7 @@ export function RetainerTemplateModal({
       if (!isDirty) {
         setName('');
         setDescription('');
-        setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+        setScope(defaultScope);
         setClientId(defaultClientId || null);
         setClientSearch('');
         setClientSort(DEFAULT_CLIENT_SORT);
@@ -235,7 +274,10 @@ export function RetainerTemplateModal({
         const parsed: RetainerTemplateDraft = JSON.parse(saved);
         if (parsed.name !== undefined) setName(parsed.name);
         if (parsed.description !== undefined) setDescription(parsed.description);
-        if (parsed.entity) setEntity(parsed.entity);
+        const restoredScope = parsed.scope ?? parsed.entity;
+        if (restoredScope) {
+          setScope(clampScope(restoredScope, canShareTemplate, defaultScope));
+        }
         if (parsed.clientId !== undefined) setClientId(parsed.clientId || null);
         if (parsed.schedule !== undefined) setSchedule(parsed.schedule);
         if (parsed.priority !== undefined) setPriority(parsed.priority);
@@ -259,7 +301,7 @@ export function RetainerTemplateModal({
     setHasDraftBanner(false);
     setName('');
     setDescription('');
-    setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    setScope(defaultScope);
     setClientId(defaultClientId || null);
     setClientSearch('');
     setClientSort(DEFAULT_CLIENT_SORT);
@@ -292,7 +334,7 @@ export function RetainerTemplateModal({
         const draft: RetainerTemplateDraft = {
           name,
           description,
-          entity,
+          scope,
           clientId: clientId || null,
           schedule,
           priority,
@@ -316,7 +358,7 @@ export function RetainerTemplateModal({
     hasDraftBanner,
     name,
     description,
-    entity,
+    scope,
     clientId,
     schedule,
     priority,
@@ -500,10 +542,15 @@ export function RetainerTemplateModal({
       }
     }
 
+    const scopePayload =
+      scope === 'BOTH'
+        ? { isShared: true }
+        : { isShared: false, entity: scope };
+
     const payload: CreateRetainerTemplateInput = {
       name: name.trim(),
       description: description.trim() || null,
-      entity,
+      ...scopePayload,
       clientId: clientId || null,
       schedule,
       priority,
@@ -648,70 +695,107 @@ export function RetainerTemplateModal({
             </div>
           )}
 
-          {/* Operating Entity Scoping Bar (visible only when activeEntity === 'ALL') */}
-          {activeEntity === 'ALL' && (
-            <div className="flex items-center justify-between p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
-              <div className="space-y-0.5">
-                <span className="text-xs tracking-normal font-bold text-[#1E293B] block">
-                  Operating Entity
-                </span>
-                <span className="text-xs text-[#475569]">
-                  Select ATA or LTA entity for this retainer template
-                </span>
-              </div>
-              <div
-                className="flex border border-[#E2E8F0] divide-x divide-[#CBD5E1] bg-[#FFFFFF] rounded-[6px] overflow-hidden"
-                data-testid="retainer-template-entity-toggle"
-              >
+          {/* Entity scope selector (always visible) */}
+          <div
+            className="flex items-center justify-between p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]"
+            data-testid="retainer-template-scope-bar"
+          >
+            <div className="space-y-0.5">
+              <span className="text-xs tracking-normal font-bold text-[#1E293B] block">
+                Entity scope
+              </span>
+              <span className="text-xs text-[#475569]">
+                Share this template with both entities, or scope it to one.
+              </span>
+            </div>
+            <div
+              className="flex border border-[#E2E8F0] divide-x divide-[#CBD5E1] bg-[#FFFFFF] rounded-[6px] overflow-hidden"
+              data-testid="retainer-template-entity-toggle"
+            >
+              {canShareTemplate && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="retainer-template-entity-both"
+                  aria-pressed={scope === 'BOTH'}
+                  onClick={() => {
+                    if (scope !== 'BOTH') {
+                      setScope('BOTH');
+                      setIsDirty(true);
+                    }
+                  }}
+                  className={`text-xs font-bold uppercase rounded-none h-7 px-3 ${
+                    scope === 'BOTH'
+                      ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs'
+                      : 'bg-transparent text-[#1E293B] hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  Both
+                </Button>
+              )}
+              {showATAScope && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   data-testid="retainer-template-entity-ata"
+                  aria-pressed={scope === 'ATA'}
                   onClick={() => {
-                    if (entity !== 'ATA') {
-                      setEntity('ATA');
+                    if (scope !== 'ATA') {
+                      setScope('ATA');
                       setIsDirty(true);
                       const currentClient = clients.find((c) => c.id === clientId);
-                      if (currentClient && currentClient.entity && currentClient.entity !== 'ATA') {
+                      if (
+                        currentClient &&
+                        currentClient.entity &&
+                        currentClient.entity !== 'ATA'
+                      ) {
                         setClientId(null);
                       }
                     }
                   }}
                   className={`text-xs font-bold uppercase rounded-none h-7 px-3 ${
-                    entity === 'ATA'
+                    scope === 'ATA'
                       ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs'
                       : 'bg-transparent text-[#1E293B] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   ATA
                 </Button>
+              )}
+              {showLTAScope && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   data-testid="retainer-template-entity-lta"
+                  aria-pressed={scope === 'LTA'}
                   onClick={() => {
-                    if (entity !== 'LTA') {
-                      setEntity('LTA');
+                    if (scope !== 'LTA') {
+                      setScope('LTA');
                       setIsDirty(true);
                       const currentClient = clients.find((c) => c.id === clientId);
-                      if (currentClient && currentClient.entity && currentClient.entity !== 'LTA') {
+                      if (
+                        currentClient &&
+                        currentClient.entity &&
+                        currentClient.entity !== 'LTA'
+                      ) {
                         setClientId(null);
                       }
                     }
                   }}
                   className={`text-xs font-bold uppercase rounded-none h-7 px-3 ${
-                    entity === 'LTA'
+                    scope === 'LTA'
                       ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs'
                       : 'bg-transparent text-[#1E293B] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   LTA
                 </Button>
-              </div>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Header Metadata Section */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-[8px] border-[#E2E8F0] bg-[#F8FAFC]/50 p-3.5 text-xs">

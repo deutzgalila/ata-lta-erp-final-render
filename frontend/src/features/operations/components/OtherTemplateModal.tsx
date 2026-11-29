@@ -38,14 +38,29 @@ import type {
   ChecklistItemData,
   CreateRetainerTemplateInput,
   CreatablePhase,
+  TemplateScope,
 } from '../api/types';
 
 export const DRAFT_STORAGE_KEY = 'erp_other_template_draft_new';
 
+function resolveDefaultScope(canShare: boolean, activeEntity: string | null): TemplateScope {
+  if (canShare) return 'BOTH';
+  return activeEntity === 'LTA' ? 'LTA' : 'ATA';
+}
+
+function clampScope(
+  scope: TemplateScope,
+  canShare: boolean,
+  fallback: TemplateScope
+): TemplateScope {
+  return !canShare && scope === 'BOTH' ? fallback : scope;
+}
+
 export interface OtherTemplateDraft {
   title: string;
   description: string;
-  entity: 'ATA' | 'LTA';
+  scope?: TemplateScope;
+  entity?: 'ATA' | 'LTA';
   tasks: RetainerTemplateTask[];
   updatedAt: string;
 }
@@ -70,12 +85,21 @@ export function OtherTemplateModal({
   const canEditRetainers = usePermission('retainers:edit') || user?.role === 'Admin';
   const { createTemplate, updateTemplate, isPending } = useRetainerMutations();
 
+  const hasAllEntities = (user?.entities ?? []).includes('ALL');
+  const canAccessATA = hasAllEntities || (user?.entities ?? []).includes('ATA');
+  const canAccessLTA = hasAllEntities || (user?.entities ?? []).includes('LTA');
+  const canShareTemplate = canAccessATA && canAccessLTA;
+  const noEntityInfo = !canAccessATA && !canAccessLTA;
+  const showATAScope = canAccessATA || noEntityInfo;
+  const showLTAScope = canAccessLTA || noEntityInfo;
+  const defaultScope = resolveDefaultScope(canShareTemplate, activeEntity);
+
   const isEditing = Boolean(template);
   const templateId = template?.id;
 
   const [isDirty, setIsDirty] = useState(false);
   const [hasDraftBanner, setHasDraftBanner] = useState(false);
-  const [entity, setEntity] = useState<'ATA' | 'LTA'>(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+  const [scope, setScope] = useState<TemplateScope>(defaultScope);
 
   // Form State strictly: Title, Description, Tasks
   const [title, setTitle] = useState('');
@@ -101,12 +125,12 @@ export function OtherTemplateModal({
     }
   }, [focusNewTaskIndex, tasks.length]);
 
-  // Synchronize entity if activeEntity changes and creating new template
+  // Keep the scope aligned with the active entity when sharing is unavailable
   useEffect(() => {
-    if (!isEditing && activeEntity !== 'ALL') {
-      setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    if (!isEditing && !canShareTemplate && activeEntity !== 'ALL') {
+      setScope(activeEntity === 'LTA' ? 'LTA' : 'ATA');
     }
-  }, [activeEntity, isEditing]);
+  }, [activeEntity, isEditing, canShareTemplate]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -114,13 +138,20 @@ export function OtherTemplateModal({
     if (isEditing && template) {
       setTitle(template.title || template.name || '');
       setDescription(template.description || '');
+      const editingIsShared = template.isShared === true || template.is_shared === true;
       const resolvedCode =
         template.entity === 'LTA' || template.entity === 'ATA'
           ? template.entity
           : (template as any).entities?.code === 'LTA' || (template as any).entities?.code === 'ATA'
             ? (template as any).entities.code
             : resolveEntityCodeFromUUID(template.entity_id) || 'ATA';
-      setEntity(resolvedCode === 'LTA' ? 'LTA' : 'ATA');
+      setScope(
+        clampScope(
+          editingIsShared ? 'BOTH' : resolvedCode === 'LTA' ? 'LTA' : 'ATA',
+          canShareTemplate,
+          defaultScope
+        )
+      );
       setTasks(
         (template.tasks || []).map((t, idx) => ({
           ...t,
@@ -156,7 +187,7 @@ export function OtherTemplateModal({
       if (!isDirty) {
         setTitle('');
         setDescription('');
-        setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+        setScope(defaultScope);
         setTasks([
           {
             local_id: 'task_1',
@@ -181,7 +212,10 @@ export function OtherTemplateModal({
         const parsed: OtherTemplateDraft = JSON.parse(saved);
         if (parsed.title !== undefined) setTitle(parsed.title);
         if (parsed.description !== undefined) setDescription(parsed.description);
-        if (parsed.entity) setEntity(parsed.entity);
+        const restoredScope = parsed.scope ?? parsed.entity;
+        if (restoredScope) {
+          setScope(clampScope(restoredScope, canShareTemplate, defaultScope));
+        }
         if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0) setTasks(parsed.tasks);
         setIsDirty(true);
       }
@@ -200,7 +234,7 @@ export function OtherTemplateModal({
     setHasDraftBanner(false);
     setTitle('');
     setDescription('');
-    setEntity(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    setScope(defaultScope);
     setTasks([
       {
         local_id: 'task_1',
@@ -225,7 +259,7 @@ export function OtherTemplateModal({
         const draft: OtherTemplateDraft = {
           title,
           description,
-          entity,
+          scope,
           tasks,
           updatedAt: new Date().toISOString(),
         };
@@ -237,7 +271,7 @@ export function OtherTemplateModal({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [isOpen, isEditing, isDirty, hasDraftBanner, title, description, entity, tasks]);
+  }, [isOpen, isEditing, isDirty, hasDraftBanner, title, description, scope, tasks]);
 
   // Task Helpers
   const addTaskRow = () => {
@@ -439,11 +473,16 @@ export function OtherTemplateModal({
       }
     }
 
+    const scopePayload =
+      scope === 'BOTH'
+        ? { isShared: true }
+        : { isShared: false, entity: scope };
+
     const payload: CreateRetainerTemplateInput = {
       name: trimmedTitle,
       title: trimmedTitle,
       description: description.trim() || null,
-      entity,
+      ...scopePayload,
       templateType: 'other',
       template_type: 'other',
       clientId: null,
@@ -569,62 +608,91 @@ export function OtherTemplateModal({
             </div>
           )}
 
-          {/* Operating Entity Scoping Bar (visible only when activeEntity === 'ALL') */}
-          {activeEntity === 'ALL' && (
-            <div className="flex items-center justify-between p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
-              <div className="space-y-0.5">
-                <span className="text-xs tracking-normal font-bold text-[#1E293B] block">
-                  Operating Entity
-                </span>
-                <span className="text-xs text-[#475569]">
-                  Select ATA or LTA entity for this template
-                </span>
-              </div>
-              <div
-                className="flex border border-[#E2E8F0] divide-x divide-[#CBD5E1] bg-[#FFFFFF] rounded-[6px] overflow-hidden"
-                data-testid="other-template-entity-toggle"
-              >
+          {/* Entity scope selector (always visible) */}
+          <div
+            className="flex items-center justify-between p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]"
+            data-testid="other-template-scope-bar"
+          >
+            <div className="space-y-0.5">
+              <span className="text-xs tracking-normal font-bold text-[#1E293B] block">
+                Entity scope
+              </span>
+              <span className="text-xs text-[#475569]">
+                Share this template with both entities, or scope it to one.
+              </span>
+            </div>
+            <div
+              className="flex border border-[#E2E8F0] divide-x divide-[#CBD5E1] bg-[#FFFFFF] rounded-[6px] overflow-hidden"
+              data-testid="other-template-entity-toggle"
+            >
+              {canShareTemplate && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="other-template-entity-both"
+                  aria-pressed={scope === 'BOTH'}
+                  onClick={() => {
+                    if (scope !== 'BOTH') {
+                      setScope('BOTH');
+                      setIsDirty(true);
+                    }
+                  }}
+                  className={`h-7 px-3 text-xs tracking-normal font-bold rounded-none ${
+                    scope === 'BOTH'
+                      ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF]'
+                      : 'text-[#475569] hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  Both
+                </Button>
+              )}
+              {showATAScope && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   data-testid="other-template-entity-ata"
+                  aria-pressed={scope === 'ATA'}
                   onClick={() => {
-                    if (entity !== 'ATA') {
-                      setEntity('ATA');
+                    if (scope !== 'ATA') {
+                      setScope('ATA');
                       setIsDirty(true);
                     }
                   }}
                   className={`h-7 px-3 text-xs tracking-normal font-bold rounded-none ${
-                    entity === 'ATA'
+                    scope === 'ATA'
                       ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF]'
                       : 'text-[#475569] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   ATA
                 </Button>
+              )}
+              {showLTAScope && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   data-testid="other-template-entity-lta"
+                  aria-pressed={scope === 'LTA'}
                   onClick={() => {
-                    if (entity !== 'LTA') {
-                      setEntity('LTA');
+                    if (scope !== 'LTA') {
+                      setScope('LTA');
                       setIsDirty(true);
                     }
                   }}
                   className={`h-7 px-3 text-xs tracking-normal font-bold rounded-none ${
-                    entity === 'LTA'
+                    scope === 'LTA'
                       ? 'bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF]'
                       : 'text-[#475569] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   LTA
                 </Button>
-              </div>
+              )}
             </div>
-          )}
+          </div>
 
           {errors.form && (
             <div className="p-2.5 bg-[#FFFFFF] border-[#FCA5A5] rounded-[6px] text-xs text-[#DC2626]">
