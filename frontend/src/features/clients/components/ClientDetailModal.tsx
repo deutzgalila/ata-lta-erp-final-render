@@ -18,7 +18,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/lib/permissions';
-import { useRegisteredUsers, useClientsList } from '../api/useClients';
+import { useRegisteredUsers } from '../api/useClients';
 import type { Client } from '../api/types';
 
 export interface ClientDetailModalProps {
@@ -36,8 +36,6 @@ export function ClientDetailModal({
 }: ClientDetailModalProps) {
   const canEditClients = usePermission('clients:edit');
   const { data: registeredUsers = [] } = useRegisteredUsers();
-  const { data: clientsData } = useClientsList({ limit: 100 });
-  const allClients = clientsData?.data || [];
 
   if (!client) return null;
 
@@ -227,7 +225,7 @@ export function ClientDetailModal({
                   <div className="flex items-center gap-1.5 text-[#1E293B]">
                     <Layers className="h-3.5 w-3.5 text-[#475569] shrink-0" />
                     {(() => {
-                      const relClient = allClients.find((c) => c.id === rc.relatedClientId);
+                      const relClient = rc.relatedClient;
                       return relClient ? (
                         <span className="font-bold text-[#1E293B]">
                           {relClient.name}{' '}
