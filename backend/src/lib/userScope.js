@@ -88,6 +88,32 @@ const isUserEntitledToEntity = async (entityIdOrCode, user) => {
 };
 
 /**
+ * Check whether a user is entitled to every entity in the system.
+ * True for 'ALL' scope and for an unrestricted Admin with an empty entity list;
+ * otherwise every entity code must satisfy isUserEntitledToEntity.
+ * Fails closed on database errors.
+ */
+const isUserEntitledToAllEntities = async (user) => {
+  if (!user) return false;
+
+  const userEntities = (user.entities || []).map((e) => String(e).toUpperCase());
+  if (userEntities.includes('ALL')) return true;
+  // Admin with empty entities array is unrestricted
+  if (userEntities.length === 0 && user.role === 'Admin') return true;
+
+  // Paginated fetch fails closed (AppError 500) and cannot be silently truncated.
+  const entities = await fetchInPages(() => supabaseAdmin.from('entities').select('code'));
+
+  for (const entity of entities || []) {
+    if (!(await isUserEntitledToEntity(entity && entity.code, user))) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+/**
  * Get all work request IDs that a user is a current project member of.
  * Membership includes:
  * 1. work_requests.assigned_to = user.id (lead)
@@ -305,6 +331,7 @@ module.exports = {
   isValidUUID,
   fetchInPages,
   isUserEntitledToEntity,
+  isUserEntitledToAllEntities,
   getUserConcernedWorkRequestIds,
   isUserMemberOfWorkRequest,
   getUserAuthorizedClientIds,
