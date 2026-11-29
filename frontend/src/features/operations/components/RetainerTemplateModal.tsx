@@ -39,6 +39,11 @@ import {
 } from '@/features/clients/lib/clientSelectUtils';
 import { ClientSelectOptionContent, ClientSelectSearchHeader } from '@/components/ui/client-select-option';
 import { TaskTypeSelect } from '@/features/operations/lib/taskTypes';
+import {
+  clampScope,
+  deriveScopeEntitlement,
+  resolveDefaultScope,
+} from '@/features/operations/lib/templateScope';
 import { useUsersList } from '@/features/admin/api/useUsers';
 import { usePermission } from '@/lib/permissions';
 import { useSessionStore } from '@/lib/session';
@@ -63,19 +68,6 @@ export interface RetainerTemplateModalProps {
 }
 
 const DRAFT_STORAGE_KEY = 'erp_retainer_template_draft_new';
-
-function resolveDefaultScope(canShare: boolean, activeEntity: string | null): TemplateScope {
-  if (canShare) return 'BOTH';
-  return activeEntity === 'LTA' ? 'LTA' : 'ATA';
-}
-
-function clampScope(
-  scope: TemplateScope,
-  canShare: boolean,
-  fallback: TemplateScope
-): TemplateScope {
-  return !canShare && scope === 'BOTH' ? fallback : scope;
-}
 
 interface RetainerTemplateDraft {
   name: string;
@@ -104,17 +96,18 @@ export function RetainerTemplateModal({
   const activeEntity = useSessionStore((s) => s.activeEntity);
   const userEntities = useSessionStore((state) => state.user?.entities);
 
-  const hasAllEntities = (userEntities ?? []).includes('ALL');
-  const canAccessATA = hasAllEntities || (userEntities ?? []).includes('ATA');
-  const canAccessLTA = hasAllEntities || (userEntities ?? []).includes('LTA');
-  const canShareTemplate = canAccessATA && canAccessLTA;
+  const entitlement = deriveScopeEntitlement(userEntities);
+  const { canAccessATA, canAccessLTA, canShare: canShareTemplate } = entitlement;
   const noEntityInfo = !canAccessATA && !canAccessLTA;
   const showATAScope = canAccessATA || noEntityInfo;
   const showLTAScope = canAccessLTA || noEntityInfo;
-  const defaultScope = resolveDefaultScope(canShareTemplate, activeEntity);
+  const defaultScope = resolveDefaultScope(entitlement, activeEntity);
 
   const isEditing = Boolean(template);
   const templateId = template?.id;
+  const editingIsShared =
+    isEditing && (template?.isShared === true || template?.is_shared === true);
+  const editingSharedWithoutEntitlement = editingIsShared && !canShareTemplate;
 
   // Form State
   const [isDirty, setIsDirty] = useState(false);
@@ -167,12 +160,12 @@ export function RetainerTemplateModal({
     }
   }, [focusNewTaskIndex, tasks.length]);
 
-  // Keep the scope aligned with the active entity when sharing is unavailable
+  // Keep the scope on a value the user can actually select and submit
   useEffect(() => {
-    if (!isEditing && !canShareTemplate && activeEntity !== 'ALL') {
-      setScope(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    if (!isEditing) {
+      setScope(defaultScope);
     }
-  }, [activeEntity, isEditing, canShareTemplate]);
+  }, [isEditing, defaultScope]);
 
   // Initialize or restore form state
   useEffect(() => {
@@ -181,16 +174,11 @@ export function RetainerTemplateModal({
     if (isEditing && template) {
       setName(template.name || '');
       setDescription(template.description || '');
-      const editingIsShared = template.isShared === true || template.is_shared === true;
       const templateEntity =
         template.entity === 'LTA' || template.entities?.code === 'LTA' ? 'LTA' : 'ATA';
-      setScope(
-        clampScope(
-          editingIsShared ? 'BOTH' : templateEntity,
-          canShareTemplate,
-          defaultScope
-        )
-      );
+      // Never silently narrow a shared template; the form is locked instead
+      // when the user cannot edit a shared template.
+      setScope(editingIsShared ? 'BOTH' : templateEntity);
       setClientId(template.client_id || template.clientId || null);
       setSchedule(template.schedule || 'monthly');
       setPriority(template.priority || 'Normal');
@@ -276,7 +264,7 @@ export function RetainerTemplateModal({
         if (parsed.description !== undefined) setDescription(parsed.description);
         const restoredScope = parsed.scope ?? parsed.entity;
         if (restoredScope) {
-          setScope(clampScope(restoredScope, canShareTemplate, defaultScope));
+          setScope(clampScope(restoredScope, entitlement, defaultScope));
         }
         if (parsed.clientId !== undefined) setClientId(parsed.clientId || null);
         if (parsed.schedule !== undefined) setSchedule(parsed.schedule);
@@ -517,6 +505,13 @@ export function RetainerTemplateModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
+
+    if (editingSharedWithoutEntitlement) {
+      setErrors({
+        scope: 'Editing a shared template requires access to both entities.',
+      });
+      return;
+    }
 
     if (!name.trim()) {
       setErrors({ name: 'Template name is required.' });
@@ -796,6 +791,17 @@ export function RetainerTemplateModal({
               )}
             </div>
           </div>
+
+          {editingSharedWithoutEntitlement && (
+            <div
+              className="rounded-[8px] border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
+              data-testid="retainer-template-shared-scope-notice"
+            >
+              Editing a shared template requires access to both entities. Ask an
+              administrator for ATA and LTA access, or duplicate this template within
+              your entity.
+            </div>
+          )}
 
           {/* Header Metadata Section */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-[8px] border-[#E2E8F0] bg-[#F8FAFC]/50 p-3.5 text-xs">
@@ -1433,7 +1439,8 @@ export function RetainerTemplateModal({
               <Button
                 type="submit"
                 size="sm"
-                className="text-xs h-9 bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs cursor-pointer"
+                disabled={editingSharedWithoutEntitlement}
+                className="text-xs h-9 bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs cursor-pointer disabled:bg-[#F8FAFC] disabled:text-[#475569]/50"
                 data-testid="template-modal-submit-btn"
               >
                 {isEditing ? 'Save Template Changes' : 'Create Retainer Template'}

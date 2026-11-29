@@ -173,6 +173,7 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     useBlockingModalStore.getState().reset();
     installFetchMock();
   });
@@ -236,7 +237,7 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
     expect(body.entity).toBe('ATA');
   });
 
-  it('editing a shared retainer template shows Both selected', async () => {
+  it('editing a shared retainer template shows Both selected and stays saveable for a dual-entity user', async () => {
     setSession(['ATA', 'LTA'], 'ATA');
     const { wrapper } = createHarness();
 
@@ -256,6 +257,211 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
     expect(screen.getByTestId('retainer-template-entity-ata')).toHaveAttribute(
       'aria-pressed',
       'false'
+    );
+    expect(screen.getByTestId('template-modal-submit-btn')).not.toBeDisabled();
+    expect(
+      screen.queryByTestId('retainer-template-shared-scope-notice')
+    ).not.toBeInTheDocument();
+  });
+
+  it('editing a non-shared template derives its entity scope', async () => {
+    setSession(['ATA', 'LTA'], 'ATA');
+    const { wrapper } = createHarness();
+
+    render(
+      <RetainerTemplateModal
+        template={{
+          ...sharedTemplate,
+          id: 'tpl-scoped-lta-1',
+          is_shared: false,
+          isShared: false,
+          entity: 'LTA',
+        }}
+        isOpen={true}
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.getByTestId('retainer-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('retainer-template-entity-both')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  it('defaults an LTA-only user in the ALL workspace to LTA and submits entity: LTA', async () => {
+    setSession(['LTA'], 'ALL');
+    const { wrapper } = createHarness();
+
+    render(
+      <RetainerTemplateModal template={null} isOpen={true} onClose={vi.fn()} />,
+      { wrapper }
+    );
+
+    expect(screen.queryByTestId('retainer-template-entity-both')).toBeNull();
+    expect(screen.queryByTestId('retainer-template-entity-ata')).toBeNull();
+    expect(screen.getByTestId('retainer-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.change(screen.getByTestId('template-name-input'), {
+      target: { value: 'LTA Workspace Retainer' },
+    });
+    fireEvent.change(screen.getByTestId('task-title-input-0'), {
+      target: { value: 'Review books' },
+    });
+    fireEvent.click(screen.getByTestId('template-modal-submit-btn'));
+
+    await waitFor(() => expect(findPostCall()).toBeDefined());
+    const body = JSON.parse(findPostCall()![1]!.body as string);
+    expect(body.isShared).toBe(false);
+    expect(body.entity).toBe('LTA');
+  });
+
+  it('defaults an ATA-only user in the ALL workspace to ATA', async () => {
+    setSession(['ATA'], 'ALL');
+    const { wrapper } = createHarness();
+
+    render(
+      <OtherTemplateModal template={null} isOpen={true} onClose={vi.fn()} />,
+      { wrapper }
+    );
+
+    expect(screen.queryByTestId('other-template-entity-both')).toBeNull();
+    expect(screen.queryByTestId('other-template-entity-lta')).toBeNull();
+    expect(screen.getByTestId('other-template-entity-ata')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  it('disables Save and shows a notice when a single-entity user edits a shared retainer template', async () => {
+    setSession(['ATA'], 'ATA');
+    const { wrapper } = createHarness();
+
+    render(
+      <RetainerTemplateModal
+        template={sharedTemplate}
+        isOpen={true}
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.queryByTestId('retainer-template-entity-both')).toBeNull();
+    expect(
+      screen.getByTestId('retainer-template-shared-scope-notice')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('template-modal-submit-btn')).toBeDisabled();
+
+    // Enter-key submission must also be blocked.
+    fireEvent.submit(screen.getByTestId('template-modal-submit-btn').closest('form')!);
+    await waitFor(() => {
+      expect(findPostCall()).toBeUndefined();
+    });
+  });
+
+  it('disables Save and shows a notice when a single-entity user edits a shared other template', async () => {
+    setSession(['ATA'], 'ATA');
+    const { wrapper } = createHarness();
+
+    render(
+      <OtherTemplateModal
+        template={sharedOtherTemplate}
+        isOpen={true}
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.queryByTestId('other-template-entity-both')).toBeNull();
+    expect(
+      screen.getByTestId('other-template-shared-scope-notice')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('other-template-submit-btn')).toBeDisabled();
+  });
+
+  it('restores an old retainer draft that stores entity instead of scope', async () => {
+    setSession(['ATA', 'LTA'], 'ATA');
+    window.localStorage.setItem(
+      'erp_retainer_template_draft_new:u-mgr-1',
+      JSON.stringify({
+        name: 'Drafted LTA Template',
+        description: '',
+        entity: 'LTA',
+        clientId: null,
+        schedule: 'monthly',
+        priority: 'Normal',
+        pfAmount: '',
+        recurrence: 'none',
+        tasks: [
+          {
+            local_id: 'task_1',
+            title: 'Drafted task',
+            description: '',
+            phase: 'pre_processing',
+            default_assignees: [],
+            depends_on_local_id: null,
+            requiredLinkType: null,
+            checklist: [],
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
+    const { wrapper } = createHarness();
+    render(
+      <RetainerTemplateModal template={null} isOpen={true} onClose={vi.fn()} />,
+      { wrapper }
+    );
+
+    fireEvent.click(await screen.findByTestId('restore-draft-btn'));
+
+    expect(screen.getByTestId('retainer-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  it('restores an old other-template draft that stores entity instead of scope', async () => {
+    setSession(['ATA', 'LTA'], 'ATA');
+    window.localStorage.setItem(
+      'erp_other_template_draft_new:u-mgr-1',
+      JSON.stringify({
+        title: 'Drafted LTA Other Blueprint',
+        description: '',
+        entity: 'LTA',
+        tasks: [
+          {
+            local_id: 'task_1',
+            title: 'Drafted task',
+            description: '',
+            phase: 'pre_processing',
+            depends_on_local_id: null,
+            checklist: [],
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
+    const { wrapper } = createHarness();
+    render(
+      <OtherTemplateModal template={null} isOpen={true} onClose={vi.fn()} />,
+      { wrapper }
+    );
+
+    fireEvent.click(await screen.findByTestId('restore-draft-btn'));
+
+    expect(screen.getByTestId('other-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
     );
   });
 

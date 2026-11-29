@@ -32,6 +32,11 @@ import { TaskTypeSelect } from '../lib/taskTypes';
 import { usePermission } from '@/lib/permissions';
 import { useSessionStore } from '@/lib/session';
 import { resolveEntityCodeFromUUID } from '@/lib/realtime';
+import {
+  clampScope,
+  deriveScopeEntitlement,
+  resolveDefaultScope,
+} from '../lib/templateScope';
 import type {
   RetainerTemplate,
   RetainerTemplateTask,
@@ -42,19 +47,6 @@ import type {
 } from '../api/types';
 
 export const DRAFT_STORAGE_KEY = 'erp_other_template_draft_new';
-
-function resolveDefaultScope(canShare: boolean, activeEntity: string | null): TemplateScope {
-  if (canShare) return 'BOTH';
-  return activeEntity === 'LTA' ? 'LTA' : 'ATA';
-}
-
-function clampScope(
-  scope: TemplateScope,
-  canShare: boolean,
-  fallback: TemplateScope
-): TemplateScope {
-  return !canShare && scope === 'BOTH' ? fallback : scope;
-}
 
 export interface OtherTemplateDraft {
   title: string;
@@ -85,17 +77,18 @@ export function OtherTemplateModal({
   const canEditRetainers = usePermission('retainers:edit') || user?.role === 'Admin';
   const { createTemplate, updateTemplate, isPending } = useRetainerMutations();
 
-  const hasAllEntities = (user?.entities ?? []).includes('ALL');
-  const canAccessATA = hasAllEntities || (user?.entities ?? []).includes('ATA');
-  const canAccessLTA = hasAllEntities || (user?.entities ?? []).includes('LTA');
-  const canShareTemplate = canAccessATA && canAccessLTA;
+  const entitlement = deriveScopeEntitlement(user?.entities);
+  const { canAccessATA, canAccessLTA, canShare: canShareTemplate } = entitlement;
   const noEntityInfo = !canAccessATA && !canAccessLTA;
   const showATAScope = canAccessATA || noEntityInfo;
   const showLTAScope = canAccessLTA || noEntityInfo;
-  const defaultScope = resolveDefaultScope(canShareTemplate, activeEntity);
+  const defaultScope = resolveDefaultScope(entitlement, activeEntity);
 
   const isEditing = Boolean(template);
   const templateId = template?.id;
+  const editingIsShared =
+    isEditing && (template?.isShared === true || template?.is_shared === true);
+  const editingSharedWithoutEntitlement = editingIsShared && !canShareTemplate;
 
   const [isDirty, setIsDirty] = useState(false);
   const [hasDraftBanner, setHasDraftBanner] = useState(false);
@@ -125,12 +118,12 @@ export function OtherTemplateModal({
     }
   }, [focusNewTaskIndex, tasks.length]);
 
-  // Keep the scope aligned with the active entity when sharing is unavailable
+  // Keep the scope on a value the user can actually select and submit
   useEffect(() => {
-    if (!isEditing && !canShareTemplate && activeEntity !== 'ALL') {
-      setScope(activeEntity === 'LTA' ? 'LTA' : 'ATA');
+    if (!isEditing) {
+      setScope(defaultScope);
     }
-  }, [activeEntity, isEditing, canShareTemplate]);
+  }, [isEditing, defaultScope]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -138,19 +131,16 @@ export function OtherTemplateModal({
     if (isEditing && template) {
       setTitle(template.title || template.name || '');
       setDescription(template.description || '');
-      const editingIsShared = template.isShared === true || template.is_shared === true;
       const resolvedCode =
         template.entity === 'LTA' || template.entity === 'ATA'
           ? template.entity
           : (template as any).entities?.code === 'LTA' || (template as any).entities?.code === 'ATA'
             ? (template as any).entities.code
             : resolveEntityCodeFromUUID(template.entity_id) || 'ATA';
+      // Never silently narrow a shared template; the form is locked instead
+      // when the user cannot edit a shared template.
       setScope(
-        clampScope(
-          editingIsShared ? 'BOTH' : resolvedCode === 'LTA' ? 'LTA' : 'ATA',
-          canShareTemplate,
-          defaultScope
-        )
+        editingIsShared ? 'BOTH' : resolvedCode === 'LTA' ? 'LTA' : 'ATA'
       );
       setTasks(
         (template.tasks || []).map((t, idx) => ({
@@ -214,7 +204,7 @@ export function OtherTemplateModal({
         if (parsed.description !== undefined) setDescription(parsed.description);
         const restoredScope = parsed.scope ?? parsed.entity;
         if (restoredScope) {
-          setScope(clampScope(restoredScope, canShareTemplate, defaultScope));
+          setScope(clampScope(restoredScope, entitlement, defaultScope));
         }
         if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0) setTasks(parsed.tasks);
         setIsDirty(true);
@@ -448,6 +438,13 @@ export function OtherTemplateModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
+
+    if (editingSharedWithoutEntitlement) {
+      setErrors({
+        form: 'Editing a shared template requires access to both entities.',
+      });
+      return;
+    }
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
@@ -693,6 +690,17 @@ export function OtherTemplateModal({
               )}
             </div>
           </div>
+
+          {editingSharedWithoutEntitlement && (
+            <div
+              className="rounded-[8px] border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
+              data-testid="other-template-shared-scope-notice"
+            >
+              Editing a shared template requires access to both entities. Ask an
+              administrator for ATA and LTA access, or duplicate this template within
+              your entity.
+            </div>
+          )}
 
           {errors.form && (
             <div className="p-2.5 bg-[#FFFFFF] border-[#FCA5A5] rounded-[6px] text-xs text-[#DC2626]">
@@ -1129,7 +1137,7 @@ export function OtherTemplateModal({
               <Button
                 type="submit"
                 size="sm"
-                disabled={isPending}
+                disabled={isPending || editingSharedWithoutEntitlement}
                 className="rounded-[6px] bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs text-xs tracking-normal disabled:bg-[#F8FAFC] disabled:text-[#475569]/50 cursor-pointer"
                 data-testid="other-template-submit-btn"
               >
