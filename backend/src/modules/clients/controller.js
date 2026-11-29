@@ -51,6 +51,7 @@ const list = async (req, res, next) => {
       limit: req.query.limit,
       sortBy: req.query.sortBy,
       sortOrder: req.query.sortOrder,
+      user: req.user,
     });
     const isPaginated = req.query.page !== undefined || req.query.limit !== undefined;
     res.status(200).json(isPaginated ? { data, meta } : { data });
