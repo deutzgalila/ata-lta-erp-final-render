@@ -56,6 +56,36 @@ describe('Clients Module Schemas & Validation (clients@2.0.0)', () => {
       };
       expect(() => relatedCompanySchema.parse(invalid)).toThrow();
     });
+
+    it('preserves the additive relatedClient summary', () => {
+      const valid = {
+        relatedClientId: '11111111-1111-1111-1111-111111111111',
+        relationship: 'Affiliate',
+        relatedClient: {
+          id: '11111111-1111-1111-1111-111111111111',
+          name: 'Acme Affiliate Corp',
+          clientNumber: 'CLI-ATA-000123',
+          entity: 'ATA',
+          status: 'Active',
+        },
+      };
+      const parsed = relatedCompanySchema.parse(valid);
+      expect(parsed.relatedClient).toEqual({
+        id: '11111111-1111-1111-1111-111111111111',
+        name: 'Acme Affiliate Corp',
+        clientNumber: 'CLI-ATA-000123',
+        entity: 'ATA',
+        status: 'Active',
+      });
+    });
+
+    it('parses a related company entry without relatedClient', () => {
+      const valid = {
+        relatedClientId: '11111111-1111-1111-1111-111111111111',
+      };
+      const parsed = relatedCompanySchema.parse(valid);
+      expect(parsed.relatedClient).toBeUndefined();
+    });
   });
 
   describe('createClientSchema', () => {
@@ -210,6 +240,60 @@ describe('Clients Module Schemas & Validation (clients@2.0.0)', () => {
       expect(parsed.clientNumber).toBe('CLI-ATA-0001');
       expect(parsed.client_number).toBe('CLI-ATA-0001');
       expect(parsed.name).toBe('Megaworld Prime Corp');
+    });
+
+    it('preserves relatedClient on nested relatedCompanies', () => {
+      const valid = {
+        id: 'c-test-2',
+        entity: 'ATA',
+        name: 'Parent Holdings Inc.',
+        tin: '111-222-333-000',
+        retainer: false,
+        status: 'Active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        version: 1,
+        relatedCompanies: [
+          {
+            relatedClientId: '11111111-1111-1111-1111-111111111111',
+            relationship: 'Affiliate',
+            relatedClient: {
+              id: '11111111-1111-1111-1111-111111111111',
+              name: 'Acme Affiliate Corp',
+              clientNumber: 'CLI-ATA-000123',
+              entity: 'ATA',
+              status: 'Active',
+            },
+          },
+        ],
+      };
+      const parsed = clientSchema.parse(valid);
+      expect(parsed.relatedCompanies?.[0]?.relatedClient).toEqual({
+        id: '11111111-1111-1111-1111-111111111111',
+        name: 'Acme Affiliate Corp',
+        clientNumber: 'CLI-ATA-000123',
+        entity: 'ATA',
+        status: 'Active',
+      });
+    });
+
+    it('parses a client whose relatedCompanies have no relatedClient', () => {
+      const valid = {
+        id: 'c-test-3',
+        entity: 'ATA',
+        name: 'Parent Holdings Inc.',
+        tin: '111-222-333-000',
+        retainer: false,
+        status: 'Active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        version: 1,
+        relatedCompanies: [
+          { relatedClientId: '11111111-1111-1111-1111-111111111111' },
+        ],
+      };
+      const parsed = clientSchema.parse(valid);
+      expect(parsed.relatedCompanies?.[0]?.relatedClient).toBeUndefined();
     });
   });
 

@@ -14,10 +14,19 @@ export const contactDetailSchema = z.object({
   label: z.string().max(50).optional().nullable(),
 });
 
+export const relatedClientSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  clientNumber: z.string().optional().nullable(),
+  entity: z.string().optional(),
+  status: z.string().optional().nullable(),
+});
+
 export const relatedCompanySchema = z.object({
   id: z.string().optional(),
   relatedClientId: z.string().guid('Related client must be a valid UUID'),
   relationship: z.string().max(100).optional().nullable(),
+  relatedClient: relatedClientSummarySchema.optional().nullable(),
 });
 
 export const createClientSchema = z.object({

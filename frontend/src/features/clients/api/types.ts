@@ -13,10 +13,19 @@ export interface ContactDetail {
   label?: string | null;
 }
 
+export interface RelatedClientSummary {
+  id: string;
+  name: string;
+  clientNumber?: string | null;
+  entity?: string;
+  status?: string | null;
+}
+
 export interface RelatedCompany {
   id?: string;
   relatedClientId: string;
   relationship?: string | null;
+  relatedClient?: RelatedClientSummary | null;
 }
 
 export interface RegisteredUser {
