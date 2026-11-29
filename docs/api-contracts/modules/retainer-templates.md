@@ -89,7 +89,7 @@ Creates a new retainer template.
 #### 2.2.1 Scope Resolution (since `2.1.0`)
 - **Omitted `isShared` / `is_shared` → scoped** (`is_shared = false`). The API preserves the legacy scoped behavior when the field is absent. The SPA's "Both" choice is implemented client-side: the SPA sends `isShared: true` by default, so a request from the current SPA is shared unless it explicitly sends `false`.
 - **`isShared: true` requires entitlement to every entity.** Without it the request fails with `403 FORBIDDEN`.
-- **A new template stores `entity_id` from this order:** explicit `entity` → the selected client's entity (shared templates only; `other` templates discard the client and therefore cannot contribute) → the active entity.
+- **A new template stores `entity_id` from this order:** explicit `entity` → the selected client's entity (shared templates only; `other` templates discard the client and therefore cannot contribute) → the middleware fallback (the caller's first entitled entity).
 - **A shared template's `entity_id` is provenance only.** It does not restrict which entity can generate from the template.
 - **A scoped template must target an entity the caller is entitled to.** The client, when supplied, must belong to that same entity.
 - The response echoes `is_shared` and `isShared`.
@@ -156,7 +156,7 @@ A shared template carries no meaningful entity of its own, so the generated work
 1. **Explicit `entity`** in the request body. The caller must be entitled to it, else `403 FORBIDDEN`.
 2. **The effective client's entity** — `overrides.clientId` / `overrides.client_id`, else the template's `client_id`. An unknown client returns `400 CLIENT_NOT_FOUND`; a client in an entity the caller cannot access returns `403 FORBIDDEN`.
 3. **Required for a shared template with no client** — the request fails with `400 VALIDATION_ERROR` (`TARGET_ENTITY_REQUIRED`) rather than guessing.
-4. **Otherwise the template's own `entity_id`.** This is the scoped-template fallback and needs no `entity` in the body. The service ignores the request's resolved entity and uses the template's own `entity_id`. The generate route calls `resolveEntity()` (without `allowAll`), so it always produces a concrete entity or fails; under an `ALL` header the middleware falls back to the caller's first entitled entity, and either entity may be the target.
+4. **Otherwise the template's own `entity_id`.** This is the scoped-template fallback and needs no `entity` in the body. The service ignores the request's resolved entity and uses the template's own `entity_id`. The generate route calls `resolveEntity()` (without `allowAll`), so it always produces a concrete entity or fails; under an `ALL` header the middleware falls back to the caller's first entitled entity, and the generate query filters scoped templates to it.
 
 #### 2.5.2 Period Uniqueness (since `2.1.0`)
 Period labels are unique **per template and per target entity**: `(template_id, period_label, entity_id)`. The same shared template can therefore be generated for `FY-2026` in both ATA and LTA. Re-generating the same period into the same entity returns `409 CONFLICT`.
