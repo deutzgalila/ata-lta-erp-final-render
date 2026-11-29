@@ -65,6 +65,34 @@ const mockOtherTemplates: RetainerTemplate[] = [
     ],
   },
   {
+    id: 'tpl-other-shared',
+    entity: 'ATA',
+    entity_id: 'ent-ata',
+    is_shared: true,
+    isShared: true,
+    name: 'Cross-Entity SEC Filing',
+    title: 'Cross-Entity SEC Filing',
+    description: 'Shared procedure available to both entities',
+    template_type: 'other',
+    client_id: null,
+    clientId: null,
+    schedule: null,
+    priority: 'Normal',
+    pf_amount: 0,
+    pfAmount: 0,
+    recurrence: 'none',
+    created_at: '2026-10-03T00:00:00Z',
+    updated_at: '2026-10-03T00:00:00Z',
+    tasks: [
+      {
+        local_id: 'task_1',
+        title: 'Prepare Filing Package',
+        phase: 'pre_processing',
+        assignees: [],
+      },
+    ],
+  },
+  {
     id: 'tpl-other-2',
     entity: 'LTA',
     entity_id: 'ent-lta',
@@ -1055,6 +1083,55 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
         );
         expect(deleteCall).toBeDefined();
       });
+    });
+  });
+
+  describe('5. Template list scope badges', () => {
+    it('shows a Both badge for shared templates and keeps ATA/LTA badges for scoped rows', async () => {
+      const { queryClient } = createHarness();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/operations?tab=other-templates']}>
+            <OperationsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      const sharedCard = await screen.findByTestId('other-template-card-tpl-other-shared');
+      expect(within(sharedCard).getByText('Both')).toBeInTheDocument();
+      expect(within(sharedCard).queryByText('ATA')).not.toBeInTheDocument();
+
+      const ataCard = screen.getByTestId('other-template-card-tpl-other-1');
+      expect(within(ataCard).getByText('ATA')).toBeInTheDocument();
+      expect(within(ataCard).queryByText('Both')).not.toBeInTheDocument();
+
+      const ltaCard = screen.getByTestId('other-template-card-tpl-other-2');
+      expect(within(ltaCard).getByText('LTA')).toBeInTheDocument();
+      expect(within(ltaCard).queryByText('Both')).not.toBeInTheDocument();
+    });
+
+    it('opens the other-template edit modal on a shared row with the Both scope selected', async () => {
+      const { queryClient } = createHarness();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/operations?tab=other-templates']}>
+            <OperationsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      await screen.findByTestId('other-template-card-tpl-other-shared');
+      fireEvent.click(screen.getByTestId('edit-other-template-btn-tpl-other-shared'));
+
+      await screen.findByTestId('other-template-modal');
+      expect(screen.getByTestId('other-template-entity-both')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByTestId('other-template-entity-ata')).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      );
     });
   });
 });

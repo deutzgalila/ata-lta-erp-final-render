@@ -83,6 +83,35 @@ const mockRetainerTemplates: (RetainerTemplate & { assigned_to?: string; client_
       },
     ],
   },
+  {
+    id: 'tpl-ret-shared',
+    entity: 'ATA',
+    entity_id: 'ent-ata',
+    is_shared: true,
+    isShared: true,
+    name: 'Cross-Entity Compliance Retainer',
+    title: 'Cross-Entity Compliance Retainer',
+    description: 'Shared retainer available to both entities',
+    template_type: 'retainer',
+    client_id: null,
+    clientId: null,
+    schedule: 'monthly',
+    priority: 'Normal',
+    defaultPriority: 'Normal',
+    pf_amount: 15000,
+    pfAmount: 15000,
+    recurrence: 'none',
+    created_at: '2026-10-03T00:00:00Z',
+    updated_at: '2026-10-03T00:00:00Z',
+    tasks: [
+      {
+        local_id: 'task_1',
+        title: 'Cross-Entity Review',
+        phase: 'pre_processing',
+        assignees: ['u-mgr-1'],
+      },
+    ],
+  },
 ];
 
 const mockClients: ClientSummary[] = [
@@ -429,5 +458,48 @@ describe('Retainer Templates Engine & Details Modal Tests', () => {
     expect(screen.queryByTestId('detail-edit-template-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('detail-delete-template-btn')).not.toBeInTheDocument();
     expect(screen.getByTestId('detail-close-template-btn')).toBeInTheDocument();
+  });
+
+  it('shows a Both badge for shared templates and keeps the ATA badge for scoped rows', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const scopedCard = await screen.findByTestId('template-card-tpl-ret-1');
+    expect(within(scopedCard).getByText('ATA')).toBeInTheDocument();
+    expect(within(scopedCard).queryByText('Both')).not.toBeInTheDocument();
+
+    const sharedCard = await screen.findByTestId('template-card-tpl-ret-shared');
+    expect(within(sharedCard).getByText('Both')).toBeInTheDocument();
+    expect(within(sharedCard).queryByText('ATA')).not.toBeInTheDocument();
+  });
+
+  it('opens the retainer edit modal on a shared row with the Both scope selected', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId('template-card-tpl-ret-shared');
+    fireEvent.click(screen.getByTestId('edit-template-btn-tpl-ret-shared'));
+
+    await screen.findByTestId('retainer-template-modal');
+    expect(screen.getByTestId('retainer-template-entity-both')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('retainer-template-entity-ata')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
   });
 });
