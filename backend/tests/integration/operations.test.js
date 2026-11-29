@@ -326,9 +326,6 @@ describe('/v1/work-requests', () => {
       .set('X-Active-Entity', 'ATA')
       .send({
         name: 'Monthly Retainer',
-        // Templates default to shared; this single-entity admin creates a
-        // scoped template so the legacy entity-scoped CRUD path stays covered.
-        isShared: false,
         clientId: client.id,
         schedule: 'Monthly',
         pfAmount: 10000,
@@ -358,7 +355,7 @@ describe('/v1/work-requests', () => {
       .post('/v1/work-requests/templates')
       .set('Authorization', `Bearer ${admin}`)
       .set('X-Active-Entity', 'ATA')
-      .send({ name: 'Quarterly Retainer', isShared: false })
+      .send({ name: 'Quarterly Retainer' })
       .expect(201);
 
     const updated = await request(app)

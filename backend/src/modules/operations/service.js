@@ -3705,7 +3705,9 @@ const listRetainerTemplates = async ({ entityId, type, user }) => {
 const createRetainerTemplate = async ({ entityId, userId, data, user }) => {
   const templateType = data.templateType || data.template_type || 'retainer';
   const isOther = templateType === 'other';
-  const isShared = data.isShared ?? data.is_shared ?? true;
+  // The API preserves legacy scoped behavior when the field is absent; the
+  // "shared by default" choice lives in the SPA, which sends isShared: true.
+  const isShared = data.isShared ?? data.is_shared ?? false;
 
   const explicitEntityId = data.entity ? await resolveEntityId(data.entity) : null;
   const clientId = data.clientId || data.client_id || null;

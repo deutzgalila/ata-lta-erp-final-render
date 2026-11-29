@@ -4,7 +4,9 @@
  * Verifies the shared-scope contract for retainer/other templates:
  * (a) an ATA workspace lists shared templates plus ATA-scoped templates, but
  *     not LTA-scoped ones; ALL lists every template.
- * (b) a create without `isShared` stores and returns `is_shared: true`.
+ * (b) a create without `isShared` stores and returns `is_shared: false`
+ *     (scoped, preserving legacy behavior during the API-first rollout); an
+ *     ATA-only manager can create without `isShared`.
  * (c) a PUT without `isShared` preserves the existing scope.
  * (d) an ATA-only manager cannot update or delete a shared template (403).
  * (e) a shared template can be deleted from a workspace other than its
@@ -157,25 +159,46 @@ describe('Template sharing scope', () => {
     });
   });
 
-  describe('(b) create defaults to shared', () => {
-    it('stores and returns is_shared: true when isShared is omitted', async () => {
+  describe('(b) create defaults to scoped and honors an explicit shared flag', () => {
+    it('stores and returns is_shared: false when isShared is omitted', async () => {
       const res = await request(app)
         .post('/v1/operations/templates')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('X-Active-Entity', 'ATA')
         .send({
-          name: 'Shared By Default',
+          name: 'Scoped By Default',
           templateType: 'other',
-          tasks: [{ title: 'Shared Step', phase: 'pre_processing' }],
+          tasks: [{ title: 'Scoped Step', phase: 'pre_processing' }],
         });
 
       expect(res.status).toBe(201);
-      expect(res.body.data.is_shared).toBe(true);
-      expect(res.body.data.isShared).toBe(true);
+      expect(res.body.data.is_shared).toBe(false);
+      expect(res.body.data.isShared).toBe(false);
 
       const stored = mockTables.retainer_templates.get(res.body.data.id);
-      expect(stored.is_shared).toBe(true);
+      expect(stored.is_shared).toBe(false);
       expect(stored.entity_id).toBe('ent-ata');
+    });
+
+    it('lets a single-entity manager create without isShared (rollout-window guard)', async () => {
+      const res = await request(app)
+        .post('/v1/operations/templates')
+        .set('Authorization', `Bearer ${ataOnlyManagerToken}`)
+        .set('X-Active-Entity', 'ATA')
+        .send({
+          name: 'ATA Scoped Legacy Create',
+          templateType: 'other',
+          tasks: [{ title: 'Legacy Step', phase: 'pre_processing' }],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.is_shared).toBe(false);
+      expect(res.body.data.isShared).toBe(false);
+      expect(res.body.data.entity).toBe('ATA');
+
+      const stored = mockTables.retainer_templates.get(res.body.data.id);
+      expect(stored.entity_id).toBe('ent-ata');
+      expect(stored.is_shared).toBe(false);
     });
 
     it('uses the selected client entity as provenance for a shared retainer', async () => {
@@ -185,6 +208,7 @@ describe('Template sharing scope', () => {
         .set('X-Active-Entity', 'LTA')
         .send({
           name: 'Shared Retainer With ATA Client',
+          isShared: true,
           clientId: ataClient.id,
         });
 
