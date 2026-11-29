@@ -262,6 +262,8 @@ const generateTaskOverrideSchema = z.object({
 });
 
 const generateRetainerTemplateSchema = z.object({
+  // Target entity for shared templates that have no client to derive it from.
+  entity: z.enum(['ATA', 'LTA']).optional(),
   period_label: z.string().trim().min(1).max(50).optional().nullable(),
   periodLabel: z.string().trim().min(1).max(50).optional().nullable(),
   overrides: z

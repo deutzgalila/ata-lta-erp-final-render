@@ -3979,8 +3979,10 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
     .eq('id', templateId)
     .is('deleted_at', null);
 
+  // Shared templates are visible in every workspace; their entity_id is only
+  // provenance and must not constrain or choose the generation target.
   if (entityId && entityId !== 'ALL') {
-    query = query.eq('entity_id', entityId);
+    query = query.or(`is_shared.eq.true,entity_id.eq.${entityId}`);
   }
 
   const { data: template, error: tplError } = await query.single();
@@ -4014,12 +4016,61 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
     });
   }
 
+  const overrides = data.overrides || {};
+
+  // Resolve the entity the generated work request belongs to. A shared
+  // template carries no meaningful entity of its own, so the target must come
+  // from the request: an explicit entity first, then the effective client.
+  let targetEntityId;
+  if (data.entity) {
+    targetEntityId = await resolveEntityId(data.entity);
+    if (!(await isUserEntitledToEntity(targetEntityId, user))) {
+      throw new AppError({
+        statusCode: 403,
+        title: 'Forbidden',
+        detail: 'No access to the template target entity',
+      });
+    }
+  } else {
+    const effectiveClientId =
+      overrides.clientId || overrides.client_id || template.client_id || null;
+
+    if (effectiveClientId) {
+      targetEntityId = await resolveClientEntity(effectiveClientId);
+      if (!targetEntityId) {
+        throw new AppError({
+          statusCode: 400,
+          title: 'Validation Error',
+          detail: 'Client not found',
+          code: 'CLIENT_NOT_FOUND',
+        });
+      }
+      if (!(await isUserEntitledToEntity(targetEntityId, user))) {
+        throw new AppError({
+          statusCode: 403,
+          title: 'Forbidden',
+          detail: 'No access to the template target entity',
+        });
+      }
+    } else if (template.is_shared === true) {
+      throw new AppError({
+        statusCode: 400,
+        title: 'Validation Error',
+        detail: 'A target entity is required when generating a shared template without a client',
+        code: 'TARGET_ENTITY_REQUIRED',
+      });
+    } else {
+      targetEntityId = template.entity_id;
+    }
+  }
+
   if (periodLabel) {
     const { data: existingGens } = await supabaseAdmin
       .from('retainer_template_generations')
-      .select('id, template_id, period_label')
+      .select('id, template_id, period_label, entity_id')
       .eq('template_id', templateId)
       .eq('period_label', periodLabel)
+      .or(`entity_id.eq.${targetEntityId},entity_id.is.null`)
       .limit(1);
 
     if (existingGens && existingGens.length > 0) {
@@ -4031,8 +4082,6 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
       });
     }
   }
-
-  const overrides = data.overrides || {};
 
   // 1. Enforce mandatory overrides.assignedTo (falling back to template configuration)
   const assignedTo =
@@ -4195,7 +4244,7 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
   };
 
   const wrGraph = await createWorkRequest({
-    entityId: template.entity_id || entityId,
+    entityId: targetEntityId,
     data: wrPayload,
     user,
   });
@@ -4203,6 +4252,7 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
   const generationRow = {
     template_id: template.id,
     work_request_id: wrGraph.id,
+    entity_id: targetEntityId,
     period_label: periodLabel,
     generated_by: user.id,
     generated_at: new Date().toISOString(),

@@ -39,8 +39,12 @@ function resolveEntity(options = {}) {
           resolvedCode = req.body.entity.toUpperCase();
         }
 
-        // 2. Detect from clientId
-        const clientId = req.body?.clientId || req.body?.client_id;
+        // 2. Detect from clientId (top-level or nested generation override)
+        const clientId =
+          req.body?.clientId ||
+          req.body?.client_id ||
+          req.body?.overrides?.clientId ||
+          req.body?.overrides?.client_id;
         if (!resolvedCode && clientId) {
           const { data: client, error: clientErr } = await supabaseAdmin
             .from('clients')
@@ -91,7 +95,7 @@ function resolveEntity(options = {}) {
         if (!resolvedCode && req.params?.templateId) {
           const { data: tpl, error: tplParamErr } = await supabaseAdmin
             .from('retainer_templates')
-            .select('entity_id')
+            .select('entity_id, is_shared')
             .eq('id', req.params.templateId)
             .maybeSingle();
           if (tplParamErr) {
@@ -101,7 +105,9 @@ function resolveEntity(options = {}) {
               detail: 'Unable to resolve entity for retainer template',
             });
           }
-          if (tpl?.entity_id) {
+          // A shared template's entity_id is provenance only; it must not
+          // choose the active entity for the request.
+          if (tpl?.entity_id && tpl.is_shared !== true) {
             resolvedUUID = tpl.entity_id;
             resolvedCode = await resolveEntityCode(tpl.entity_id);
           }
@@ -220,7 +226,7 @@ function resolveEntity(options = {}) {
                       } else {
                         const { data: tpl, error: tplParamErr } = await supabaseAdmin
                           .from('retainer_templates')
-                          .select('entity_id')
+                          .select('entity_id, is_shared')
                           .eq('id', routeParamId)
                           .maybeSingle();
                         if (tplParamErr) {
@@ -230,7 +236,7 @@ function resolveEntity(options = {}) {
                             detail: 'Unable to resolve entity for retainer template',
                           });
                         }
-                        if (tpl?.entity_id) {
+                        if (tpl?.entity_id && tpl.is_shared !== true) {
                           resolvedUUID = tpl.entity_id;
                           resolvedCode = await resolveEntityCode(tpl.entity_id);
                         }
