@@ -10,6 +10,8 @@ import {
   Building,
   Calendar,
   FileText,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -113,14 +115,16 @@ export function InvoiceList({
 
   const effectiveStatus = statusFilter === 'Approved' ? 'Sent' : statusFilter;
   const isAll = pageSize === 'all';
-  const { data: invoicesResponse, isLoading } = useInvoices({
+  const {
+    data: invoicesResponse,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useInvoices({
     status: effectiveStatus,
     clientId: clientFilter !== 'all' ? clientFilter : undefined,
     workRequestId:
-      workRequestFilter !== 'all' && workRequestFilter !== 'ALL'
-        ? workRequestFilter
-        : undefined,
-    workRequestTitle:
       workRequestFilter !== 'all' && workRequestFilter !== 'ALL'
         ? workRequestFilter
         : undefined,
@@ -444,6 +448,30 @@ export function InvoiceList({
         <div className="p-12 text-center text-[#475569] bg-white rounded-[8px] border-[#E2E8F0]">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-b border-[#E2E8F0] mb-2"></div>
           <p className="text-xs">Loading invoices...</p>
+        </div>
+      ) : isError ? (
+        <div
+          className="p-12 text-center bg-white rounded-[8px] border border-[#FECACA] space-y-3"
+          data-testid="invoices-error-state"
+          role="alert"
+        >
+          <AlertTriangle className="w-10 h-10 text-[#DC2626] mx-auto" />
+          <h3 className="text-sm font-semibold text-[#1E293B]">Unable to load invoices</h3>
+          <p className="text-xs text-[#475569] max-w-md mx-auto">
+            {error instanceof Error && error.message
+              ? error.message
+              : 'An error occurred while fetching invoices. Please try again.'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            className="text-xs gap-1.5 cursor-pointer"
+            data-testid="retry-invoices-button"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </Button>
         </div>
       ) : invoices.length === 0 ? (
         <div

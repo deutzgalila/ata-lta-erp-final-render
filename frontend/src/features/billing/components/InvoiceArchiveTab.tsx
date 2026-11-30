@@ -5,6 +5,8 @@ import {
   Search,
   FileText,
   Eye,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +43,7 @@ export function InvoiceArchiveTab({ onSelectInvoice }: InvoiceArchiveTabProps) {
   const canEdit = usePermission('billing:edit');
 
   const isAll = pageSize === 'all';
-  const { data: invoicesResponse, isLoading, refetch } = useInvoices({
+  const { data: invoicesResponse, isLoading, isError, error, refetch } = useInvoices({
     archived: true,
     search: debouncedSearch || undefined,
     page: isAll ? 1 : page,
@@ -154,6 +156,30 @@ export function InvoiceArchiveTab({ onSelectInvoice }: InvoiceArchiveTabProps) {
         <div className="p-12 text-center text-[#475569] bg-[#FFFFFF] rounded-[8px] border-[#E2E8F0]">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-[#E2E8F0] border-t-transparent mb-2"></div>
           <p className="text-xs">Loading archived invoices...</p>
+        </div>
+      ) : isError ? (
+        <div
+          className="p-12 text-center bg-[#FFFFFF] rounded-[8px] border border-[#FECACA] space-y-3"
+          data-testid="archive-error-state"
+          role="alert"
+        >
+          <AlertTriangle className="w-10 h-10 text-[#DC2626] mx-auto" />
+          <h3 className="text-sm font-bold text-[#1E293B]">Unable to load archived invoices</h3>
+          <p className="text-xs text-[#475569] max-w-md mx-auto">
+            {error instanceof Error && error.message
+              ? error.message
+              : 'An error occurred while fetching archived invoices. Please try again.'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            className="text-xs gap-1.5 cursor-pointer"
+            data-testid="retry-archive-button"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </Button>
         </div>
       ) : invoices.length === 0 ? (
         <div

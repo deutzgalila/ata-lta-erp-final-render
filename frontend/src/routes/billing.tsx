@@ -21,7 +21,7 @@ import { AgingReportTab } from '@/features/billing/components/AgingReportTab';
 import { InvoiceArchiveTab } from '@/features/billing/components/InvoiceArchiveTab';
 import { useInvoiceCounts, useInvoiceDetail } from '@/features/billing/api/useInvoices';
 import { useSessionStore } from '@/lib/session';
-import { hasPermission } from '@/lib/permissions';
+import { hasPermission, isAdminUser } from '@/lib/permissions';
 import { useEntityRealtimeSync } from '@/lib/realtime';
 import type { Invoice } from '@/features/billing/api/types';
 
@@ -63,12 +63,14 @@ export default function BillingPage() {
   }, [invoiceIdParam]);
 
   // Session & RBAC
+  const user = useSessionStore((state) => state.user);
   const permissions = useSessionStore((state) => state.permissions);
   const activeEntity = useSessionStore((state) => state.activeEntity);
   const setActiveEntity = useSessionStore((state) => state.setActiveEntity);
 
-  const canViewModule = hasPermission(permissions, 'billing:view');
-  const canCreate = hasPermission(permissions, 'billing:edit');
+  const isAdmin = isAdminUser(user);
+  const canViewModule = isAdmin || hasPermission(permissions, 'billing:view');
+  const canCreate = isAdmin || hasPermission(permissions, 'billing:edit');
 
   // Badge Counts Query
   const { data: invoiceCounts } = useInvoiceCounts();

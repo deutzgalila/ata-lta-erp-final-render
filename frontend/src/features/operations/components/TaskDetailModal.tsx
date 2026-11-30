@@ -518,13 +518,17 @@ export function TaskDetailModal({
   };
 
   // RBAC permissions for linked financial creation (UAT2-7)
+  const isAdminActor = isUserAdmin(currentUser);
   const canCreateInvoice =
+    isAdminActor ||
     hasPermission(permissions, 'billing:edit') ||
     hasPermission(permissions, 'billing:create');
   const canCreateDisbursement =
+    isAdminActor ||
     hasPermission(permissions, 'disbursement:create') ||
     hasPermission(permissions, 'disbursement:edit');
   const canCreateTransmittal =
+    isAdminActor ||
     hasPermission(permissions, 'transmittal:create') ||
     hasPermission(permissions, 'transmittal:edit');
 

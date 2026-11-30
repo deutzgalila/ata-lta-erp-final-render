@@ -40,6 +40,34 @@ export function isTaskAssignee(user: UserProfile | string | null | undefined, ta
   return false;
 }
 
+const CANONICAL_DEPARTMENTS = [
+  'Management',
+  'Accounting',
+  'Operations',
+  'Documentation',
+  'HR',
+] as const;
+
+export function getEffectiveUserDepartments(user: UserProfile | null | undefined): string[] {
+  if (!user) return [];
+  const effective: string[] = [];
+  const addCanonical = (val: unknown) => {
+    if (!val) return;
+    const trimmed = String(val).trim();
+    if (!trimmed) return;
+    const mapped = trimmed.toLowerCase() === 'manager' ? 'Management' : trimmed;
+    const matched = CANONICAL_DEPARTMENTS.find((d) => d.toLowerCase() === mapped.toLowerCase());
+    if (matched && !effective.includes(matched)) {
+      effective.push(matched);
+    }
+  };
+  if (Array.isArray(user.departments)) {
+    user.departments.forEach(addCanonical);
+  }
+  addCanonical(user.role);
+  return effective;
+}
+
 export function isUserDocumentation(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
   return (
@@ -56,6 +84,26 @@ export function isUserAccounting(user: UserProfile | null | undefined): boolean 
     (Array.isArray(user.departments) &&
       user.departments.some((d) => String(d).toLowerCase() === 'accounting'))
   );
+}
+
+/**
+ * True ONLY when a non-Admin user's sole effective department is Accounting.
+ * Multi-department users (e.g. Accounting + Documentation + Operations) unify permissions
+ * across their departments instead of subtracting capabilities.
+ */
+export function isUserAccountingOnly(user: UserProfile | null | undefined): boolean {
+  if (!user || isUserAdmin(user)) return false;
+  const depts = getEffectiveUserDepartments(user);
+  return depts.length === 1 && depts[0] === 'Accounting';
+}
+
+/**
+ * True ONLY when a non-Admin user's sole effective department is Documentation.
+ */
+export function isUserDocumentationOnly(user: UserProfile | null | undefined): boolean {
+  if (!user || isUserAdmin(user)) return false;
+  const depts = getEffectiveUserDepartments(user);
+  return depts.length === 1 && depts[0] === 'Documentation';
 }
 
 /**
@@ -111,7 +159,7 @@ export function isWrTeamMember(
  */
 export function isUserAdmin(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
-  return user.role === 'Admin' || user.email === 'lorein@ata-lta.ph';
+  return String(user.role || '').trim().toLowerCase() === 'admin' || user.email === 'lorein@ata-lta.ph';
 }
 
 /**
@@ -139,12 +187,13 @@ export function canMutateTaskStatus(user: UserProfile | null | undefined, task: 
 
 /**
  * Time is always attributed to the caller, who must be assigned (including Admins).
- * Non-Admin Accounting users can only log time on 'billing' tasks assigned to them.
+ * Non-Admin Accounting-only users can only log time on 'billing' tasks assigned to them.
+ * Multi-department users (e.g. Accounting + Documentation + Operations) unify permissions.
  */
 export function canLogTaskTime(user: UserProfile | null | undefined, task: Task | null | undefined): boolean {
   if (!user || !task) return false;
   if (isTaskRejected(task)) return false;
-  if (!isUserAdmin(user) && isUserAccounting(user)) {
+  if (!isUserAdmin(user) && isUserAccountingOnly(user)) {
     return isTaskAssignee(user, task) && isBillingTask(task);
   }
   return isTaskAssignee(user, task);
@@ -165,8 +214,8 @@ export function canUploadTaskDocument(user: UserProfile | null | undefined, task
  * Linking Billing (Invoices):
  * Allowed for:
  * 1. Admin
- * 2. Non-Admin Accounting users ONLY on 'billing' tasks assigned to them
- * 3. Assigned employee on the task (non-Accounting)
+ * 2. Non-Admin Accounting-only users ONLY on 'billing' tasks assigned to them
+ * 3. Assigned employee on the task (non-Accounting-only, including multi-department users)
  */
 export function canLinkInvoice(
   user: UserProfile | null | undefined,
@@ -177,7 +226,7 @@ export function canLinkInvoice(
   if (!user || !task) return false;
   if (isTaskRejected(task)) return false;
   if (isUserAdmin(user)) return true;
-  if (isUserAccounting(user)) {
+  if (isUserAccountingOnly(user)) {
     return isTaskAssignee(user, task) && isBillingTask(task);
   }
   if (isTaskAssignee(user, task)) return true;
@@ -188,7 +237,7 @@ export function canLinkInvoice(
  * Linking Disbursement:
  * Allowed for:
  * 1. Admin
- * 2. Assigned employee on the task (who holds disbursement permission, excluding non-Admin Accounting users)
+ * 2. Assigned employee on the task (who holds disbursement permission, excluding Accounting-only users)
  */
 export function canLinkDisbursement(
   user: UserProfile | null | undefined,
@@ -198,7 +247,7 @@ export function canLinkDisbursement(
   if (!user || !task) return false;
   if (isTaskRejected(task)) return false;
   if (isUserAdmin(user)) return true;
-  if (isUserAccounting(user)) return false;
+  if (isUserAccountingOnly(user)) return false;
   return isTaskAssignee(user, task) && hasDisbursementPermission;
 }
 
@@ -206,7 +255,7 @@ export function canLinkDisbursement(
  * Linking Transmittal:
  * Allowed for:
  * 1. Admin
- * 2. Assigned employee on the task (Documentation users strictly require isTaskAssignee; non-Admin Accounting excluded)
+ * 2. Assigned employee on the task (Documentation users strictly require isTaskAssignee; Accounting-only excluded)
  */
 export function canLinkTransmittal(
   user: UserProfile | null | undefined,
@@ -217,7 +266,7 @@ export function canLinkTransmittal(
   if (!user || !task) return false;
   if (isTaskRejected(task)) return false;
   if (isUserAdmin(user)) return true;
-  if (isUserAccounting(user)) return false;
+  if (isUserAccountingOnly(user)) return false;
   if (isUserDocumentation(user)) {
     return isTaskAssignee(user, task);
   }

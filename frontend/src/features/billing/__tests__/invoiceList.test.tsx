@@ -369,4 +369,51 @@ describe('InvoiceList Component', () => {
 
     expect(channelSpy).toHaveBeenCalledWith('cdc_invoices');
   });
+
+  it('renders explicit error state with retry instead of empty state when /invoices returns HTTP 500', async () => {
+    let attempt = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.includes('/invoices')) {
+        attempt += 1;
+        if (attempt === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({ detail: 'Unable to load invoice relations' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            data: mockInvoices,
+            meta: { total: mockInvoices.length, page: 1, limit: 25, totalPages: 1 },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ data: [] }),
+      });
+    });
+
+    const { wrapper } = createHarness();
+    render(<InvoiceList />, { wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('invoices-error-state')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('empty-invoices')).not.toBeInTheDocument();
+    expect(screen.getByText(/Unable to load invoice relations/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('retry-invoices-button'));
+    await waitFor(() => {
+      expect(screen.getByText('ATA-SI-2026-0001')).toBeInTheDocument();
+    });
+  });
 });

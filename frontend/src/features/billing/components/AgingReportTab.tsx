@@ -4,6 +4,8 @@ import {
   Search,
   Eye,
   FileSpreadsheet,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,7 +28,7 @@ export interface AgingReportTabProps {
 type AgingBucketKey = 'all' | 'current' | '1-30' | '31-60' | '61-90' | '90+';
 
 export function AgingReportTab({ onSelectInvoiceId }: AgingReportTabProps) {
-  const { data: agingData, isLoading, refetch } = useAgingReport();
+  const { data: agingData, isLoading, isError, error, refetch } = useAgingReport();
   const [selectedBucket, setSelectedBucket] = useState<AgingBucketKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -262,6 +264,32 @@ export function AgingReportTab({ onSelectInvoiceId }: AgingReportTabProps) {
         <div className="p-12 text-center text-[#475569] bg-[#FFFFFF] rounded-[8px] border-[#E2E8F0] shadow-card">
           <div className="inline-block animate-spin h-7 w-7 border-2 border-[#1D4ED8] border-t-transparent mb-2 rounded-full"></div>
           <p className="text-xs font-medium text-[#475569]">Loading aging report...</p>
+        </div>
+      ) : isError ? (
+        <div
+          className="p-12 text-center bg-[#FFFFFF] rounded-[8px] border border-[#FECACA] space-y-3 shadow-card"
+          data-testid="aging-error-state"
+          role="alert"
+        >
+          <AlertTriangle className="w-10 h-10 text-[#DC2626] mx-auto" />
+          <h3 className="text-sm font-semibold tracking-tight text-[#1E293B]">
+            Unable to load aging report
+          </h3>
+          <p className="text-xs text-[#475569] max-w-md mx-auto">
+            {error instanceof Error && error.message
+              ? error.message
+              : 'An error occurred while fetching the aging report. Please try again.'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            className="text-xs gap-1.5 cursor-pointer"
+            data-testid="retry-aging-button"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </Button>
         </div>
       ) : filteredEntries.length === 0 ? (
         <div

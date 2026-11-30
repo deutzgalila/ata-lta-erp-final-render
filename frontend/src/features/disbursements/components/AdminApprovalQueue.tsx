@@ -34,6 +34,11 @@ import {
 } from '../api/useDisbursements';
 import { DisbursementStatusBadge } from './DisbursementStatusBadge';
 import { useSessionStore } from '@/lib/session';
+import {
+  isAdminUser,
+  hasDepartment,
+  isAccountingOnlyUser,
+} from '@/lib/permissions';
 import { useEntityRealtimeSync } from '@/lib/realtime';
 import { disbursementKeys } from '../api/queryKeys';
 import { isBillingControlledDisbursement, type Disbursement } from '../api/types';
@@ -73,11 +78,10 @@ export function AdminApprovalQueue({
   const pageSize = propPageSize ?? internalPageSize;
 
   const currentUser = useSessionStore((state) => state.user);
-  const isAdmin = currentUser?.role === 'Admin';
-  const isAccounting = Boolean(
-    currentUser?.role === 'Accounting' || currentUser?.departments?.includes('Accounting')
-  );
-  const isAccountingOnly = isAccounting && !isAdmin;
+  const isAdmin = isAdminUser(currentUser);
+  const isAccounting = hasDepartment(currentUser, 'Accounting');
+  const isNonAdminAccounting = isAccounting && !isAdmin;
+  const isAccountingOnly = isAccountingOnlyUser(currentUser);
   const canAccessQueue = isAdmin || isAccounting;
 
   const [segment, setSegment] = useState<QueueSegment>(
@@ -387,7 +391,7 @@ export function AdminApprovalQueue({
             All Pending ({initialRequestsCount + paymentReleasesCount})
           </button>
         )}
-        {(isAdmin || isAccountingOnly) && (
+        {(isAdmin || isNonAdminAccounting) && (
           <button
             type="button"
             onClick={() => handleSelectSegment('initial_requests')}
@@ -400,7 +404,9 @@ export function AdminApprovalQueue({
           >
             {isAdmin
               ? `Initial Requests (${initialRequestsCount})`
-              : `My Draft Requests (${initialRequestsCount})`}
+              : isAccountingOnly
+                ? `My Draft Requests (${initialRequestsCount})`
+                : `Initial Requests (${initialRequestsCount})`}
           </button>
         )}
         <button

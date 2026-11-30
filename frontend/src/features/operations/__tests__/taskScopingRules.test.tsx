@@ -559,4 +559,53 @@ describe('TaskDetailModal UI Scoping Integration', () => {
       expect(patchedData).toEqual({ status: 'Completed' });
     });
   });
+
+  describe('Multi-department union permissions (Accounting + Documentation + Operations)', () => {
+    const multiDeptAssigned: UserProfile = {
+      id: 'emp-assigned-1',
+      email: 'multi@ata-lta.ph',
+      name: 'Multi Dept Staff',
+      role: 'Accounting',
+      departments: ['Accounting', 'Documentation', 'Operations'],
+      entities: ['ATA', 'LTA'],
+    };
+    const multiDeptUnassigned: UserProfile = {
+      ...multiDeptAssigned,
+      id: 'emp-unassigned-multi',
+    };
+    const acctOnlyAssigned: UserProfile = {
+      id: 'emp-assigned-1',
+      email: 'acct-only@ata-lta.ph',
+      name: 'Accounting Only Staff',
+      role: 'Accounting',
+      departments: ['Accounting'],
+      entities: ['ATA', 'LTA'],
+    };
+    const nonBillingTask: Task = { ...mockTask, requiredLinkType: 'documents' };
+    const billingTask: Task = { ...mockTask, requiredLinkType: 'billing' };
+
+    it('unifies task time-logging and record-linking capabilities for assigned multi-department users', () => {
+      expect(canLogTaskTime(multiDeptAssigned, nonBillingTask)).toBe(true);
+      expect(canLogTaskTime(multiDeptAssigned, billingTask)).toBe(true);
+      expect(canLinkInvoice(multiDeptAssigned, nonBillingTask)).toBe(true);
+      expect(canLinkInvoice(multiDeptAssigned, billingTask)).toBe(true);
+      expect(canLinkDisbursement(multiDeptAssigned, nonBillingTask, true)).toBe(true);
+      expect(canLinkTransmittal(multiDeptAssigned, nonBillingTask)).toBe(true);
+
+      // Still requires assignment on the task
+      expect(canLogTaskTime(multiDeptUnassigned, nonBillingTask)).toBe(false);
+      expect(canLinkInvoice(multiDeptUnassigned, nonBillingTask)).toBe(false);
+      expect(canLinkDisbursement(multiDeptUnassigned, nonBillingTask, true)).toBe(false);
+      expect(canLinkTransmittal(multiDeptUnassigned, nonBillingTask)).toBe(false);
+    });
+
+    it('preserves existing single-department Accounting-only task restrictions', () => {
+      expect(canLogTaskTime(acctOnlyAssigned, nonBillingTask)).toBe(false);
+      expect(canLogTaskTime(acctOnlyAssigned, billingTask)).toBe(true);
+      expect(canLinkInvoice(acctOnlyAssigned, nonBillingTask)).toBe(false);
+      expect(canLinkInvoice(acctOnlyAssigned, billingTask)).toBe(true);
+      expect(canLinkDisbursement(acctOnlyAssigned, nonBillingTask, true)).toBe(false);
+      expect(canLinkTransmittal(acctOnlyAssigned, nonBillingTask)).toBe(false);
+    });
+  });
 });

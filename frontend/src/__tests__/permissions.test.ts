@@ -1,5 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { hasPermission, usePermission, PERMISSION_KEYS } from '@/lib/permissions';
+import {
+  hasPermission,
+  usePermission,
+  PERMISSION_KEYS,
+  isAdminUser,
+  getEffectiveDepartments,
+  hasDepartment,
+  isAccountingOnlyUser,
+  isDocumentationOnlyUser,
+} from '@/lib/permissions';
 import { useSessionStore } from '@/lib/session';
 import { renderHook, act } from '@testing-library/react';
 
@@ -172,6 +181,38 @@ describe('permissions catalog and wildcard parity (Spec §6, rbac-matrix.md)', (
 
       const { result } = renderHook(() => usePermission('approve_change:tasks'));
       expect(result.current).toBe(true);
+    });
+  });
+
+  describe('multi-department union & Admin helpers', () => {
+    it('identifies Admin case-insensitively and never marks Admin as department-only', () => {
+      expect(isAdminUser({ role: 'Admin', departments: ['Accounting'] })).toBe(true);
+      expect(isAdminUser({ role: 'admin', departments: [] })).toBe(true);
+      expect(isAccountingOnlyUser({ role: 'Admin', departments: ['Accounting'] })).toBe(false);
+      expect(isDocumentationOnlyUser({ role: 'Admin', departments: ['Documentation'] })).toBe(false);
+    });
+
+    it('treats single-department Accounting/Documentation as department-only, and unifies multi-department users', () => {
+      const acctOnly = { role: 'Accounting', departments: ['Accounting'] };
+      const docOnly = { role: 'Documentation', departments: ['Documentation'] };
+      const multiDept = {
+        role: 'Accounting',
+        departments: ['Accounting', 'Documentation', 'Operations'],
+      };
+
+      expect(isAccountingOnlyUser(acctOnly)).toBe(true);
+      expect(isDocumentationOnlyUser(docOnly)).toBe(true);
+
+      expect(isAccountingOnlyUser(multiDept)).toBe(false);
+      expect(isDocumentationOnlyUser(multiDept)).toBe(false);
+      expect(getEffectiveDepartments(multiDept)).toEqual([
+        'Accounting',
+        'Documentation',
+        'Operations',
+      ]);
+      expect(hasDepartment(multiDept, 'Accounting')).toBe(true);
+      expect(hasDepartment(multiDept, 'Documentation')).toBe(true);
+      expect(hasDepartment(multiDept, 'Operations')).toBe(true);
     });
   });
 });

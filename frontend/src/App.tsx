@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient, getToken, getMe } from '@/lib/api';
 import { useSessionStore } from '@/lib/session';
+import { isAdminUser } from '@/lib/permissions';
 import { Shell } from '@/components/layout/Shell';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { NotFound } from '@/components/common/NotFound';
@@ -52,10 +53,20 @@ export function AppContent() {
       try {
         const me = await getMe();
         const currentEntity = useSessionStore.getState().activeEntity;
-        const isCurrentValid =
+        const normalizedEntities = Array.isArray(me.entities)
+          ? me.entities.map((e) => String(e).toUpperCase())
+          : [];
+        const isUnrestrictedAdmin = isAdminUser(me) && normalizedEntities.length === 0;
+        const canUseAll =
+          isUnrestrictedAdmin ||
+          normalizedEntities.includes('ALL') ||
+          (normalizedEntities.includes('ATA') && normalizedEntities.includes('LTA'));
+        const isCurrentValid = Boolean(
           currentEntity &&
-          ((me.role === 'Admin' && currentEntity === 'ALL') ||
-            (Array.isArray(me.entities) && me.entities.includes(currentEntity as 'ATA' | 'LTA')));
+            ((currentEntity === 'ALL' && canUseAll) ||
+              (isUnrestrictedAdmin && (currentEntity === 'ATA' || currentEntity === 'LTA')) ||
+              normalizedEntities.includes(currentEntity))
+        );
 
         setSession({
           user: {
