@@ -446,19 +446,34 @@ describe('Task requiredLinkType Schema & Service Support', () => {
   });
 
   describe('6. Accounting User Billing Task Scope in addTimeLogs', () => {
-    it('allows non-Admin Accounting user to log time only on billing tasks assigned to them', async () => {
+    it('allows non-Admin Accounting-only user to log time only on billing tasks assigned to them, while multi-department Accounting+Doc+Ops unifies permissions', async () => {
       const ACCOUNTING_ID = '44444444-4444-4444-8444-444444444444';
+      const MULTI_DEPT_ID = '55555555-5555-4555-8555-555555555555';
       const accountingUser = {
         id: ACCOUNTING_ID,
         email: 'accounting@ata-lta.ph',
         name: 'Accounting Staff',
         role: 'Accounting',
-        departments: ['Accounting', 'Operations'],
+        departments: ['Accounting'],
         entities: ['ATA', 'LTA'],
       };
       registerUser(accountingUser);
       mockTables.users.get(ACCOUNTING_ID).user_departments = [
         { departments: { name: 'Accounting' } },
+      ];
+
+      const multiDeptUser = {
+        id: MULTI_DEPT_ID,
+        email: 'multi@ata-lta.ph',
+        name: 'Accounting Doc Ops Staff',
+        role: 'Accounting',
+        departments: ['Accounting', 'Documentation', 'Operations'],
+        entities: ['ATA', 'LTA'],
+      };
+      registerUser(multiDeptUser);
+      mockTables.users.get(MULTI_DEPT_ID).user_departments = [
+        { departments: { name: 'Accounting' } },
+        { departments: { name: 'Documentation' } },
         { departments: { name: 'Operations' } },
       ];
 
@@ -470,26 +485,26 @@ describe('Task requiredLinkType Schema & Service Support', () => {
           title: 'Accounting Time Log Scope WR',
           clientId: CLIENT_ID,
           assignedTo: MANAGER_ID,
-          coAssignees: [ACCOUNTING_ID],
+          coAssignees: [ACCOUNTING_ID, MULTI_DEPT_ID],
           phases: {
             pre_processing: {
               tasks: [
                 {
                   local_id: 't_std',
                   title: 'Standard Task',
-                  assignees: [ACCOUNTING_ID],
+                  assignees: [ACCOUNTING_ID, MULTI_DEPT_ID],
                   requiredLinkType: null,
                 },
                 {
                   local_id: 't_doc',
                   title: 'Documents Task',
-                  assignees: [ACCOUNTING_ID],
+                  assignees: [ACCOUNTING_ID, MULTI_DEPT_ID],
                   requiredLinkType: 'documents',
                 },
                 {
                   local_id: 't_bill',
                   title: 'Billing Task',
-                  assignees: [ACCOUNTING_ID],
+                  assignees: [ACCOUNTING_ID, MULTI_DEPT_ID],
                   requiredLinkType: 'billing',
                 },
               ],
@@ -512,7 +527,7 @@ describe('Task requiredLinkType Schema & Service Support', () => {
         },
       ];
 
-      // Rejected on standard task (requiredLinkType: null)
+      // Accounting-only: rejected on standard task (requiredLinkType: null)
       await expect(
         addTimeLogs({
           workRequestId: wr.id,
@@ -526,7 +541,7 @@ describe('Task requiredLinkType Schema & Service Support', () => {
         detail: 'Accounting users can only log time on billing tasks assigned to them',
       });
 
-      // Rejected on documents task (requiredLinkType: 'documents')
+      // Accounting-only: rejected on documents task (requiredLinkType: 'documents')
       await expect(
         addTimeLogs({
           workRequestId: wr.id,
@@ -540,7 +555,7 @@ describe('Task requiredLinkType Schema & Service Support', () => {
         detail: 'Accounting users can only log time on billing tasks assigned to them',
       });
 
-      // Permitted on billing task (requiredLinkType: 'billing')
+      // Accounting-only: permitted on billing task (requiredLinkType: 'billing')
       const updatedBillTask = await addTimeLogs({
         workRequestId: wr.id,
         taskId: billTask.id,
@@ -550,6 +565,25 @@ describe('Task requiredLinkType Schema & Service Support', () => {
       });
       expect(updatedBillTask.timeLogs).toHaveLength(1);
       expect(updatedBillTask.timeLogs[0].hours).toBe(1.5);
+
+      // Multi-department (Accounting + Documentation + Operations): unified permissions allow logging time on all assigned tasks
+      const multiStd = await addTimeLogs({
+        workRequestId: wr.id,
+        taskId: stdTask.id,
+        entityId: ENTITY_ID,
+        logs: sampleLogs,
+        user: multiDeptUser,
+      });
+      expect(multiStd.timeLogs).toHaveLength(1);
+
+      const multiDoc = await addTimeLogs({
+        workRequestId: wr.id,
+        taskId: docTask.id,
+        entityId: ENTITY_ID,
+        logs: sampleLogs,
+        user: multiDeptUser,
+      });
+      expect(multiDoc.timeLogs).toHaveLength(1);
     });
   });
 });

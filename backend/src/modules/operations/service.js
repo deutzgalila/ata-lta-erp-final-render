@@ -19,6 +19,7 @@ const {
   fetchInPages,
 } = require('../../lib/userScope');
 const { filterValidProjectRecords } = require('../../lib/projectLinkage');
+const { isAccountingOnlyUser } = require('../../lib/permissions');
 
 const PHASE_SEQUENCE = ['pre_processing', 'processing', 'quality_assurance', 'completion'];
 
@@ -2669,14 +2670,8 @@ const addTimeLogs = async ({ workRequestId, taskId, entityId, logs, user }) => {
   if (!await isUserAssignedToTask(taskId, user.id)) {
     throw new AppError({ statusCode: 403, title: 'Forbidden', detail: 'You are not assigned to this task' });
   }
-  const isNonAdminAccounting =
-    user &&
-    user.role !== 'Admin' &&
-    (String(user.role || '').toLowerCase() === 'accounting' ||
-      (Array.isArray(user.departments) &&
-        user.departments.some((d) => String(d).toLowerCase() === 'accounting')));
   if (
-    isNonAdminAccounting &&
+    isAccountingOnlyUser(user) &&
     String(existing.requiredLinkType || existing.required_link_type || '').toLowerCase() !== 'billing'
   ) {
     throw new AppError({

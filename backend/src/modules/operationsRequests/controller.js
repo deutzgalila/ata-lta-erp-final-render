@@ -6,7 +6,11 @@
 const { createRequestSchema, updateRequestSchema, listQuerySchema } = require('./schema');
 const service = require('./service');
 const AppError = require('../../lib/AppError');
-const { hasPermission } = require('../../lib/permissions');
+const {
+  hasPermission,
+  isAdminUser,
+  isDocumentationOnlyUser,
+} = require('../../lib/permissions');
 
 /** @param {Error} err @param {import('express').NextFunction} next */
 const handleZodError = (err, next) => {
@@ -72,26 +76,19 @@ const createRequest = async (req, res, next) => {
         ? 'wr_phase_transition'
         : (validated.type || validated.request_type);
 
-    if (effectiveType === 'billing' && req.user?.role !== 'Admin') {
-      const isDocumentation =
-        req.user?.role?.toLowerCase() === 'documentation' ||
-        (req.user?.departments || []).some(
-          (d) => String(d).toLowerCase() === 'documentation'
-        );
-      if (isDocumentation) {
-        return next(
-          new AppError({
-            statusCode: 403,
-            title: 'Forbidden',
-            detail: 'Documentation users cannot request invoice billing',
-          })
-        );
-      }
+    if (effectiveType === 'billing' && isDocumentationOnlyUser(req.user)) {
+      return next(
+        new AppError({
+          statusCode: 403,
+          title: 'Forbidden',
+          detail: 'Documentation users cannot request invoice billing',
+        })
+      );
     }
 
     const perms = req.userPermissions;
     if (effectiveType === 'wr_phase_transition') {
-      if (!hasPermission(perms, 'workflow:transition_request') && req.user.role !== 'Admin') {
+      if (!hasPermission(perms, 'workflow:transition_request') && !isAdminUser(req.user)) {
         return next(
           new AppError({
             statusCode: 403,
@@ -100,7 +97,7 @@ const createRequest = async (req, res, next) => {
           })
         );
       }
-    } else {
+    } else if (!isAdminUser(req.user)) {
       const canEdit = hasPermission(perms, 'workflow:edit');
       if (!canEdit) {
         const required = REQUEST_TYPE_PERMISSION[effectiveType];
@@ -155,7 +152,7 @@ const updateRequest = async (req, res, next) => {
     if (existing.type === 'wr_phase_transition') {
       const isResolving = ['fulfilled', 'rejected'].includes(validated.status);
       const canResolve =
-        hasPermission(perms, 'workflow:phase_transition') || req.user.role === 'Admin';
+        hasPermission(perms, 'workflow:phase_transition') || isAdminUser(req.user);
       const isOwner = existing.requested_by === req.user.id;
       if (isResolving && !canResolve) {
         return next(

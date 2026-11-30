@@ -168,6 +168,80 @@ const hasPermission = (granted, required) => {
 };
 
 /**
+ * Check whether a user has the Admin role (case-insensitive).
+ * @param {Object|null|undefined} user
+ * @returns {boolean}
+ */
+const isAdminUser = (user) =>
+  Boolean(user && String(user.role || '').trim().toLowerCase() === 'admin');
+
+/**
+ * Resolve a user's canonical effective departments by unifying explicit
+ * `departments` assignments with any legacy role equivalent (e.g. Manager -> Management).
+ * Unknown or non-department roles (e.g. 'Staff', 'Admin') are ignored.
+ * @param {Object|null|undefined} user
+ * @returns {string[]}
+ */
+const getEffectiveDepartments = (user) => {
+  if (!user) return [];
+  const effectiveDepts = [];
+  const addCanonical = (value) => {
+    if (!value) return;
+    const trimmed = String(value).trim();
+    if (!trimmed) return;
+    const mapped = trimmed.toLowerCase() === 'manager' ? 'Management' : trimmed;
+    const matched = DEPARTMENTS.find((d) => d.toLowerCase() === mapped.toLowerCase());
+    if (matched && !effectiveDepts.includes(matched)) {
+      effectiveDepts.push(matched);
+    }
+  };
+
+  if (Array.isArray(user.departments)) {
+    user.departments.forEach(addCanonical);
+  }
+  addCanonical(user.role);
+  return effectiveDepts;
+};
+
+/**
+ * Check whether a user belongs to the given canonical department (via departments[] or legacy role).
+ * @param {Object|null|undefined} user
+ * @param {string} departmentName
+ * @returns {boolean}
+ */
+const hasDepartment = (user, departmentName) => {
+  if (!user || !departmentName) return false;
+  const target = String(departmentName).trim().toLowerCase();
+  return getEffectiveDepartments(user).some((d) => d.toLowerCase() === target);
+};
+
+/**
+ * True ONLY when a non-Admin user's sole effective department is Accounting.
+ * Multi-department users (e.g. Accounting + Documentation + Operations) unify
+ * permissions across departments and are NOT treated as Accounting-only.
+ * @param {Object|null|undefined} user
+ * @returns {boolean}
+ */
+const isAccountingOnlyUser = (user) => {
+  if (!user || isAdminUser(user)) return false;
+  const depts = getEffectiveDepartments(user);
+  return depts.length === 1 && depts[0] === 'Accounting';
+};
+
+/**
+ * True ONLY when a non-Admin user's sole effective department is Documentation.
+ * Multi-department users (e.g. Documentation + Operations) unify permissions
+ * across departments and are NOT treated as Documentation-only.
+ * @param {Object|null|undefined} user
+ * @returns {boolean}
+ */
+const isDocumentationOnlyUser = (user) => {
+  if (!user || isAdminUser(user)) return false;
+  const depts = getEffectiveDepartments(user);
+  return depts.length === 1 && depts[0] === 'Documentation';
+};
+
+/**
  * Build the effective permission set for a user.
  * @param {Object} user
  * @param {string} user.role
@@ -178,29 +252,15 @@ const buildPermissionSet = ({ role, departments = [] }) => {
   const granted = new Set();
 
   // Ignore any disallowed department assignments (e.g. legacy rows in the DB), matching case-insensitively.
-  const effectiveDepts = departments
-    .map((dept) => DEPARTMENTS.find((d) => d.toLowerCase() === String(dept).toLowerCase()))
-    .filter(Boolean);
-
-  // Map legacy role names to their department equivalents, but only if allowed.
-  const legacyDept = role === 'Manager' ? 'Management' : role;
-  const canonicalLegacyDept = legacyDept
-    ? DEPARTMENTS.find((d) => d.toLowerCase() === String(legacyDept).toLowerCase())
-    : null;
-  if (
-    canonicalLegacyDept &&
-    DEPARTMENT_PERMISSIONS[canonicalLegacyDept] &&
-    !effectiveDepts.includes(canonicalLegacyDept)
-  ) {
-    effectiveDepts.push(canonicalLegacyDept);
-  }
+  // Unify all assigned departments plus any legacy role department equivalent.
+  const effectiveDepts = getEffectiveDepartments({ role, departments });
 
   effectiveDepts.forEach((dept) => {
     (DEPARTMENT_PERMISSIONS[dept] || []).forEach((p) => granted.add(p));
   });
 
-  // Admin has all permissions.
-  if (role === 'Admin') {
+  // Admin has all permissions (case-insensitive role check).
+  if (isAdminUser({ role })) {
     Object.values(DEPARTMENT_PERMISSIONS)
       .flat()
       .forEach((p) => granted.add(p));
@@ -217,7 +277,7 @@ const buildPermissionSet = ({ role, departments = [] }) => {
   }
 
   // Manager role receives retainers:edit permission (explicit role check, not department name alone)
-  if (role === 'Manager') {
+  if (String(role || '').trim().toLowerCase() === 'manager') {
     granted.add('retainers:edit');
   }
 
@@ -241,4 +301,9 @@ module.exports = {
   ROLE_PERMISSIONS,
   buildPermissionSet,
   hasPermission,
+  isAdminUser,
+  getEffectiveDepartments,
+  hasDepartment,
+  isAccountingOnlyUser,
+  isDocumentationOnlyUser,
 };

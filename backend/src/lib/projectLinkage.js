@@ -7,6 +7,7 @@
  */
 
 const { supabaseAdmin } = require('../services/supabaseClient');
+const { isAdminUser } = require('./permissions');
 const AppError = require('./AppError');
 const {
   getUserConcernedWorkRequestIds,
@@ -272,7 +273,7 @@ const validateRecordProjectLinkage = async ({
     }
   } else {
     // Record has no task and no WR (orphan / unlinked)
-    if (!internal && user?.role !== 'Admin') {
+    if (!internal && !isAdminUser(user)) {
       throw new AppError({
         statusCode: 404,
         title: 'Not Found',
@@ -290,7 +291,7 @@ const validateRecordProjectLinkage = async ({
       detail: 'Authentication required',
     });
   }
-  if (user.role === 'Admin') return true;
+  if (isAdminUser(user)) return true;
 
   const concernedWrIds = await getUserConcernedWorkRequestIds(user, { entityId });
   if (!effectiveWrId || !concernedWrIds.includes(effectiveWrId)) {
@@ -394,7 +395,7 @@ const filterValidProjectRecords = async (rows, { user, entityId, concernedWrIds 
   }
 
   const wrMap = new Map(loadedWrs.map((w) => [w.id, w]));
-  const isAdmin = user?.role === 'Admin';
+  const isAdmin = isAdminUser(user);
   const allowedWrSet = concernedWrIds ? new Set(concernedWrIds) : null;
 
   return rows.filter((row) => {

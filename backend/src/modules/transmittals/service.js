@@ -22,6 +22,11 @@ const {
   resolveTrustedUser,
   assertTaskPhaseAndPrerequisitesSelectable,
 } = require('../../lib/taskAssignment');
+const {
+  isAdminUser,
+  hasDepartment,
+  isDocumentationOnlyUser,
+} = require('../../lib/permissions');
 
 const resolveEffectiveUser = async (user, userId, internal = false) => {
   const effective = user || (await resolveTrustedUser({ user, userId }));
@@ -35,19 +40,9 @@ const resolveEffectiveUser = async (user, userId, internal = false) => {
   return effective;
 };
 
-const isDocumentationUser = (u) => {
-  if (!u) return false;
-  return (
-    String(u.role || '').toLowerCase() === 'documentation' ||
-    (u.departments || []).some((d) => String(d).toLowerCase() === 'documentation')
-  );
-};
+const isDocumentationUser = (u) => hasDepartment(u, 'Documentation');
 
-const isNonAdminDocumentationUser = (u) => {
-  if (!u) return false;
-  if (String(u.role || '').toLowerCase() === 'admin') return false;
-  return isDocumentationUser(u);
-};
+const isNonAdminDocumentationUser = (u) => isDocumentationOnlyUser(u);
 
 /**
  * Validate and link disbursements and invoices to a transmittal.
@@ -479,7 +474,7 @@ const validateTransmittalRelationships = async ({
   enforceMandatoryTask = true,
   isNewOrChanged = true,
 }) => {
-  const isAdmin = caller?.role === 'Admin';
+  const isAdmin = isAdminUser(caller);
   const isDoc = isNonAdminDocumentationUser(caller);
 
   const hasLinkedTask =

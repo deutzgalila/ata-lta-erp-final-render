@@ -357,7 +357,7 @@ describe('Challenger Iteration 2: Empirical Adversarial Probe Suite', () => {
         expect(res.body.detail).toBe('Documentation users cannot request invoice billing');
       });
 
-      it('rejects billing request for mixed lowercase ["operations", "documentation"] departments', async () => {
+      it('unifies permissions for mixed lowercase ["operations", "documentation"] departments to allow billing request', async () => {
         const res = await request(app)
           .post('/v1/operations-requests')
           .set('Authorization', `Bearer ${docMixedToken}`)
@@ -369,8 +369,8 @@ describe('Challenger Iteration 2: Empirical Adversarial Probe Suite', () => {
             amount: 7500,
           });
 
-        expect(res.status).toBe(403);
-        expect(res.body.detail).toBe('Documentation users cannot request invoice billing');
+        expect(res.status).toBe(201);
+        expect(res.body.data.type).toBe('billing');
       });
 
       it('allows legitimate pure Operations staff to create billing request', async () => {
@@ -389,14 +389,14 @@ describe('Challenger Iteration 2: Empirical Adversarial Probe Suite', () => {
         expect(res.body.data.type).toBe('billing');
       });
 
-      it('verifies prototype Auth denies billing:request for lowercase "documentation"', () => {
+      it('verifies prototype Auth denies billing:request for Documentation-only and unifies for mixed ["operations", "documentation"]', () => {
         const authDocLower = loadPrototypeAuth({
           id: 'doc-lower',
           role: 'Staff',
           departments: ['documentation'],
           entities: ['ATA'],
         });
-        expect(authDocLower.can('billing:request')).toBe(false);
+        expect(authDocLower.can('billing:request', 'ATA')).toBe(false);
 
         const authDocMixed = loadPrototypeAuth({
           id: 'doc-mixed',
@@ -404,7 +404,7 @@ describe('Challenger Iteration 2: Empirical Adversarial Probe Suite', () => {
           departments: ['operations', 'documentation'],
           entities: ['ATA'],
         });
-        expect(authDocMixed.can('billing:request')).toBe(false);
+        expect(authDocMixed.can('billing:request', 'ATA')).toBe(true);
 
         const authOps = loadPrototypeAuth({
           id: 'ops-staff',

@@ -4,7 +4,7 @@
  * enforces required actions on routes.
  */
 
-const { buildPermissionSet, hasPermission } = require('../lib/permissions');
+const { buildPermissionSet, hasPermission, isAdminUser } = require('../lib/permissions');
 const AppError = require('../lib/AppError');
 
 /**
@@ -35,6 +35,11 @@ const requirePermission = (actionOrActions) => {
       const permissions = computePermissions(req.user);
       req.userPermissions = permissions;
 
+      // Admin has no RBAC permission restrictions.
+      if (isAdminUser(req.user)) {
+        return next();
+      }
+
       const actions = Array.isArray(actionOrActions) ? actionOrActions : [actionOrActions];
       const hasAny = actions.some((action) => hasPermission(permissions, action));
 
@@ -63,7 +68,7 @@ const requireAdmin = (req, res, next) => {
       });
     }
 
-    if (req.user.role !== 'Admin') {
+    if (!isAdminUser(req.user)) {
       throw new AppError({
         statusCode: 403,
         title: 'Forbidden',

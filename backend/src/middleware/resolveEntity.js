@@ -13,6 +13,7 @@
 
 const { resolveEntityId, resolveEntityCode } = require('../lib/entityResolver');
 const { supabaseAdmin } = require('../services/supabaseClient');
+const { isAdminUser } = require('../lib/permissions');
 const AppError = require('../lib/AppError');
 
 const VALID_ENTITIES = ['ATA', 'LTA'];
@@ -249,12 +250,13 @@ function resolveEntity(options = {}) {
           }
         }
 
-        // 5. Fallback to user's first real entity (or first system entity for ALL-scoped users)
+        // 5. Fallback to user's first real entity (or first system entity for ALL-scoped / unrestricted Admin users)
         if (!resolvedCode) {
           const userEntities = (req.user?.entities || []).map((e) => String(e).toUpperCase());
+          const isUnrestrictedAdmin = isAdminUser(req.user) && userEntities.length === 0;
           const fallback =
             userEntities.find((e) => VALID_ENTITIES.includes(e)) ||
-            (userEntities.includes('ALL') ? VALID_ENTITIES[0] : null);
+            (userEntities.includes('ALL') || isUnrestrictedAdmin ? VALID_ENTITIES[0] : null);
           if (!fallback) {
             throw new AppError({
               statusCode: 400,

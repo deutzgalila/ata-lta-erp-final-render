@@ -230,11 +230,8 @@ const Auth = {
     const granted = new Set();
     const effectiveDepts = this.effectiveDepartments();
     if (action === 'billing:request') {
-      const departments = Array.isArray(this.user.departments) ? this.user.departments : [];
-      const hasDoc = String(this.user.role || '').toLowerCase() === 'documentation' ||
-        effectiveDepts.some(d => String(d).toLowerCase() === 'documentation') ||
-        departments.some(d => String(d).toLowerCase() === 'documentation');
-      if (hasDoc) return false;
+      const isDocOnly = effectiveDepts.length === 1 && effectiveDepts[0] === 'Documentation';
+      if (isDocOnly) return false;
     }
 
     effectiveDepts.forEach(dept => {

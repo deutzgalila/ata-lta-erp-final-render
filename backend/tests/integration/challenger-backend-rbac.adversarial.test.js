@@ -541,7 +541,7 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
   // VECTOR 2: Operations request billing invoice creation
   // =========================================================================
   describe('Vector 2: Operations Request Billing Creation Adversarial Probes', () => {
-    test('2.1 Mixed department: Documentation + Operations is strictly rejected (403 Forbidden)', async () => {
+    test('2.1 Mixed department: Documentation + Operations unifies permissions and allows billing request (201 Created)', async () => {
       const hybridToken = registerUser({
         email: 'doc-ops@ata-lta.ph',
         name: 'Hybrid Doc Ops',
@@ -562,12 +562,11 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
           notes: 'Attempting billing request from mixed Doc+Ops user',
         });
 
-      expect(res.status).toBe(403);
-      expect(res.body.title).toBe('Forbidden');
-      expect(res.body.detail).toBe('Documentation users cannot request invoice billing');
+      expect(res.status).toBe(201);
+      expect(res.body.data.type).toBe('billing');
     });
 
-    test('2.2 Mixed department: Documentation + Management is strictly rejected (403 Forbidden)', async () => {
+    test('2.2 Mixed department: Documentation + Management unifies permissions and allows billing request (201 Created)', async () => {
       const hybridToken = registerUser({
         email: 'doc-mgmt@ata-lta.ph',
         name: 'Hybrid Doc Mgmt',
@@ -587,12 +586,11 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
           amount: 25000,
         });
 
-      expect(res.status).toBe(403);
-      expect(res.body.title).toBe('Forbidden');
-      expect(res.body.detail).toBe('Documentation users cannot request invoice billing');
+      expect(res.status).toBe(201);
+      expect(res.body.data.type).toBe('billing');
     });
 
-    test('2.3 Case variations in department name (documentation, DOCUMENTATION, dOcUmEnTaTiOn) are rejected', async () => {
+    test('2.3 Case variations in Documentation-only department name (documentation, DOCUMENTATION, dOcUmEnTaTiOn) are rejected', async () => {
       const casings = ['documentation', 'DOCUMENTATION', 'dOcUmEnTaTiOn'];
       for (const casing of casings) {
         const token = registerUser({
@@ -600,7 +598,7 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
           name: `Casing ${casing}`,
           role: 'Staff',
           entities: ['ATA', 'LTA'],
-          departments: [casing, 'Operations'],
+          departments: [casing],
         });
 
         const res = await request(app)
@@ -619,7 +617,7 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
       }
     });
 
-    test('2.4 Case variations in role name (documentation, DOCUMENTATION) are rejected', async () => {
+    test('2.4 Case variations in Documentation-only role name (documentation, DOCUMENTATION) are rejected', async () => {
       const casings = ['documentation', 'DOCUMENTATION'];
       for (const casing of casings) {
         const token = registerUser({
@@ -627,7 +625,7 @@ describe('Challenger 1: Backend RBAC Adversarial Verification Suite', () => {
           name: `Role Casing ${casing}`,
           role: casing,
           entities: ['ATA', 'LTA'],
-          departments: ['Operations'],
+          departments: [],
         });
 
         const res = await request(app)

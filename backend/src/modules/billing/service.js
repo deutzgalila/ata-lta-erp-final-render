@@ -20,7 +20,7 @@ const path = require('path');
 const auditService = require('../../services/auditService');
 const AppError = require('../../lib/AppError');
 const { resolveEntityCode } = require('../../lib/entityResolver');
-const { buildPermissionSet, hasPermission } = require('../../lib/permissions');
+const { buildPermissionSet, hasPermission, isAdminUser } = require('../../lib/permissions');
 const {
   normalizeTaskAndParentAliases,
   resolveTrustedUser,
@@ -510,10 +510,41 @@ const applyDisbursementInvoiceLinks = async ({
  * @param {object} [params.filters]
  * @returns {Promise<{ data: object[], count: number }>}
  */
+const RELATION_CHUNK_SIZE = 500;
+
+const loadInvoiceRelations = async (table, columns, ids) => {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const results = [];
+  for (let i = 0; i < ids.length; i += RELATION_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + RELATION_CHUNK_SIZE);
+    const { data, error } = await supabaseAdmin.from(table).select(columns).in('id', chunk);
+    if (error) {
+      throw new AppError({
+        statusCode: 500,
+        title: 'Database Error',
+        detail: 'Unable to load invoice relations',
+      });
+    }
+    if (data && data.length > 0) {
+      results.push(...data);
+    }
+  }
+  return results;
+};
+
 const enrichInvoices = async (rows) => {
   if (!rows || rows.length === 0) return [];
 
-  const { data: entitiesData } = await supabaseAdmin.from('entities').select('id, code');
+  const { data: entitiesData, error: entitiesError } = await supabaseAdmin
+    .from('entities')
+    .select('id, code');
+  if (entitiesError) {
+    throw new AppError({
+      statusCode: 500,
+      title: 'Database Error',
+      detail: 'Unable to load invoice relations',
+    });
+  }
   const entityCodeMap = new Map((entitiesData || []).map((e) => [e.id, e.code]));
 
   // Batch resolve parent Work Request and creator (Task A.3)
@@ -524,29 +555,26 @@ const enrichInvoices = async (rows) => {
   let transmittalMap = new Map();
 
   if (wrIds.length > 0) {
-    const { data: wrData } = await supabaseAdmin
-      .from('work_requests')
-      .select('id, title, work_order_number, work_request_number, created_by')
-      .in('id', wrIds);
-
-    const wrs = wrData || [];
+    const wrs = await loadInvoiceRelations(
+      'work_requests',
+      'id, title, work_request_number, created_by',
+      wrIds
+    );
     const creatorUserIds = [...new Set(wrs.map((w) => w.created_by).filter(Boolean))];
     if (creatorUserIds.length > 0) {
-      const { data: usersData } = await supabaseAdmin
-        .from('users')
-        .select('id, name, email')
-        .in('id', creatorUserIds);
-      userMap = new Map((usersData || []).map((u) => [u.id, u]));
+      const usersData = await loadInvoiceRelations('users', 'id, name, email', creatorUserIds);
+      userMap = new Map(usersData.map((u) => [u.id, u]));
     }
     wrMap = new Map(wrs.map((w) => [w.id, w]));
   }
 
   if (transmittalIds.length > 0) {
-    const { data: trData } = await supabaseAdmin
-      .from('transmittals')
-      .select('id, tracking_number, status, recipient_name')
-      .in('id', transmittalIds);
-    transmittalMap = new Map((trData || []).map((t) => [t.id, t]));
+    const trData = await loadInvoiceRelations(
+      'transmittals',
+      'id, tracking_number, status, recipient_name',
+      transmittalIds
+    );
+    transmittalMap = new Map(trData.map((t) => [t.id, t]));
   }
 
   return rows.map((row) => {
@@ -557,7 +585,7 @@ const enrichInvoices = async (rows) => {
     const clientName = row.clients?.name || row.client_name || null;
     const clientTin = row.clients?.tin || row.client_tin || null;
     const clientTradeName = row.clients?.trade_name || row.client_trade_name || null;
-    const wrNumber = wr?.work_request_number || null;
+    const wrNumber = wr?.work_request_number || wr?.work_order_number || null;
     return {
       ...row,
       clientName,
@@ -577,7 +605,7 @@ const enrichInvoices = async (rows) => {
         ? {
             id: wr.id,
             title: wr.title,
-            workOrderNumber: wr.work_order_number || null,
+            workOrderNumber: wrNumber,
             creatorName: creator?.name || null,
             creatorEmail: creator?.email || null,
           }
@@ -628,7 +656,7 @@ const listInvoices = async ({ entityId, filters = {}, user }) => {
   } = filters;
   const isArchived = archived === true || archived === 'true';
 
-  const isAdmin = user.role === 'Admin';
+  const isAdmin = isAdminUser(user);
   let concernedWrIds = null;
   if (!isAdmin) {
     concernedWrIds = await getUserConcernedWorkRequestIds(user, { entityId });
@@ -965,7 +993,7 @@ const getInvoiceById = async ({
       .maybeSingle();
 
     if (fallbackInvoice) {
-      const isAdmin = user?.role === 'Admin';
+      const isAdmin = isAdminUser(user);
       const userEntities = (user?.entities || []).map((e) => e.toUpperCase());
       const fallbackEntityCode = await resolveEntityCode(fallbackInvoice.entity_id);
       if (!user || isAdmin || userEntities.includes(fallbackEntityCode)) {
@@ -1029,27 +1057,42 @@ const getInvoiceById = async ({
   let workRequestInfo = null;
   let wrNumber = null;
   if (invoice.work_request_id) {
-    const { data: wr } = await supabaseAdmin
+    const { data: wr, error: wrError } = await supabaseAdmin
       .from('work_requests')
-      .select('id, title, work_order_number, work_request_number, created_by')
+      .select('id, title, work_request_number, created_by')
       .eq('id', invoice.work_request_id)
       .maybeSingle();
 
+    if (wrError) {
+      throw new AppError({
+        statusCode: 500,
+        title: 'Database Error',
+        detail: 'Unable to load invoice relations',
+      });
+    }
+
     if (wr) {
-      wrNumber = wr.work_request_number || null;
+      wrNumber = wr.work_request_number || wr.work_order_number || null;
       let creatorUser = null;
       if (wr.created_by) {
-        const { data: u } = await supabaseAdmin
+        const { data: u, error: creatorError } = await supabaseAdmin
           .from('users')
           .select('id, name, email')
           .eq('id', wr.created_by)
           .maybeSingle();
+        if (creatorError) {
+          throw new AppError({
+            statusCode: 500,
+            title: 'Database Error',
+            detail: 'Unable to load invoice relations',
+          });
+        }
         creatorUser = u;
       }
       workRequestInfo = {
         id: wr.id,
         title: wr.title,
-        workOrderNumber: wr.work_order_number || null,
+        workOrderNumber: wrNumber,
         creatorName: creatorUser?.name || null,
         creatorEmail: creatorUser?.email || null,
       };
@@ -1127,10 +1170,20 @@ const updateInvoice = async ({ entityId, id, userId, data, user }) => {
   if (!effectiveUser && userId) {
     const { data: u } = await supabaseAdmin
       .from('users')
-      .select('id, name, role, departments, entities')
+      .select('id, name, role, entities, user_departments(departments(name))')
       .eq('id', userId)
       .maybeSingle();
-    effectiveUser = u;
+    if (u) {
+      const normalizedDepts = Array.isArray(u.user_departments)
+        ? u.user_departments.map((ud) => ud?.departments?.name).filter(Boolean)
+        : Array.isArray(u.departments)
+          ? u.departments
+          : [];
+      effectiveUser = {
+        ...u,
+        departments: normalizedDepts,
+      };
+    }
   }
 
   const existing = await getInvoiceById({
@@ -1138,7 +1191,7 @@ const updateInvoice = async ({ entityId, id, userId, data, user }) => {
     id,
     user: effectiveUser,
     allowFallback: true,
-    checkViewPermissions: Boolean(effectiveUser && effectiveUser.role !== 'Admin'),
+    checkViewPermissions: Boolean(effectiveUser && !isAdminUser(effectiveUser)),
   });
 
   const permissions = effectiveUser
@@ -1150,7 +1203,7 @@ const updateInvoice = async ({ entityId, id, userId, data, user }) => {
         })
     : new Set();
   const isAdminOrBillingEditor =
-    effectiveUser?.role === 'Admin' ||
+    isAdminUser(effectiveUser) ||
     hasPermission(permissions, 'billing:edit') ||
     hasPermission(permissions, 'billing:*');
 
@@ -1164,7 +1217,7 @@ const updateInvoice = async ({ entityId, id, userId, data, user }) => {
     const isApproving = targetStatus === 'Sent' && ['Draft', 'Pending'].includes(currentStatus);
     const isRejecting = targetStatus === 'Draft' && currentStatus === 'Pending';
 
-    if ((isApproving || isRejecting) && effectiveUser?.role !== 'Admin') {
+    if ((isApproving || isRejecting) && !isAdminUser(effectiveUser)) {
       throw new AppError({
         statusCode: 403,
         title: 'Forbidden',
@@ -1288,7 +1341,7 @@ const updateInvoice = async ({ entityId, id, userId, data, user }) => {
     FINANCIAL_FIELDS.some((field) => data[field] !== undefined) ||
     (data.invoiceNumber !== undefined && data.invoiceNumber !== existing.invoice_number);
 
-  const isAdmin = effectiveUser?.role === 'Admin';
+  const isAdmin = isAdminUser(effectiveUser);
   if (data.printDetails !== undefined && !isAdmin) {
     throw new AppError({
       statusCode: 403,
@@ -1820,7 +1873,7 @@ const buildVoucherHtml = (invoice, entityId) => {
  * @returns {Promise<{ summary: object, details: object[] }>}
  */
 const getAgingReport = async ({ entityId, user }) => {
-  const isAdmin = user?.role === 'Admin';
+  const isAdmin = isAdminUser(user);
   let concernedWrIds = null;
   if (!isAdmin) {
     if (!user) {
@@ -1951,7 +2004,7 @@ const getInvoiceCounts = async ({ entityId, user }) => {
     return data?.id;
   };
 
-  const isAdmin = user?.role === 'Admin';
+  const isAdmin = isAdminUser(user);
   const userEntities = (user?.entities || []).map((c) => String(c).toUpperCase());
 
   const entityIds = [];

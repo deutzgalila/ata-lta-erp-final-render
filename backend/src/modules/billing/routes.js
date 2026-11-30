@@ -9,7 +9,7 @@ const express = require('express');
 const router = express.Router();
 const { billingController } = require('./controller');
 const { requirePermission, computePermissions } = require('../../middleware/rbac');
-const { hasPermission } = require('../../lib/permissions');
+const { hasPermission, isAdminUser } = require('../../lib/permissions');
 const { audit } = require('../../middleware/audit');
 const { resolveEntity } = require('../../middleware/resolveEntity');
 const AppError = require('../../lib/AppError');
@@ -36,6 +36,10 @@ const fieldLevelSecurity = (req, res, next) => {
   // billing:edit_client_address resolves from the P0-A manifest
   // (Management, Accounting, Admin) — no inline grants.
   req.userPermissions = permissions;
+
+  if (isAdminUser(req.user)) {
+    return next();
+  }
 
   const hasAddressField = req.body && ('address' in req.body || 'clientAddress' in req.body);
 

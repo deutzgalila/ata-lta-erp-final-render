@@ -3,6 +3,7 @@
  */
 
 const { supabaseAdmin } = require('../services/supabaseClient');
+const { isAdminUser } = require('./permissions');
 const AppError = require('./AppError');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +63,7 @@ const isUserEntitledToEntity = async (entityIdOrCode, user) => {
   const userEntities = (user.entities || []).map((e) => String(e).toUpperCase());
   if (userEntities.includes('ALL')) return true;
   // Admin with empty entities array is unrestricted
-  if (userEntities.length === 0 && user.role === 'Admin') return true;
+  if (userEntities.length === 0 && isAdminUser(user)) return true;
 
   if (userEntities.includes(String(entityIdOrCode).toUpperCase())) {
     return true;
@@ -99,7 +100,7 @@ const isUserEntitledToAllEntities = async (user) => {
   const userEntities = (user.entities || []).map((e) => String(e).toUpperCase());
   if (userEntities.includes('ALL')) return true;
   // Admin with empty entities array is unrestricted
-  if (userEntities.length === 0 && user.role === 'Admin') return true;
+  if (userEntities.length === 0 && isAdminUser(user)) return true;
 
   // Paginated fetch fails closed (AppError 500) and cannot be silently truncated.
   // Select the UUID id too: `entities.id` is a uuid column, so passing a code
@@ -274,7 +275,7 @@ const isUserMemberOfWorkRequest = async (workRequestId, user, options = {}) => {
     return false;
   }
 
-  if (user.role === 'Admin') return true;
+  if (isAdminUser(user)) return true;
 
   const concernedIds = await getUserConcernedWorkRequestIds(user, options);
   return concernedIds.includes(workRequestId);
@@ -285,7 +286,7 @@ const isUserMemberOfWorkRequest = async (workRequestId, user, options = {}) => {
  */
 const getUserAuthorizedClientIds = async (user, entityId) => {
   if (!user || !user.id) return [];
-  if (user.role === 'Admin') {
+  if (isAdminUser(user)) {
     const data = await fetchInPages(() => {
       let q = supabaseAdmin.from('clients').select('id, entity_id').is('deleted_at', null);
       if (entityId && entityId !== 'ALL') q = q.eq('entity_id', entityId);

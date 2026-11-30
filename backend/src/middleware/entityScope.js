@@ -4,15 +4,18 @@
  */
 
 const AppError = require('../lib/AppError');
+const { isAdminUser } = require('../lib/permissions');
 
 const VALID_ENTITIES = ['ATA', 'LTA', 'ALL'];
 
 const entityScope = async (req, res, next) => {
   try {
-    const userEntities = (req.user?.entities || []).map((e) => e.toUpperCase());
+    const userEntities = (req.user?.entities || []).map((e) => String(e).toUpperCase());
+    const isUnrestrictedAdmin = isAdminUser(req.user) && userEntities.length === 0;
     let requested = (req.headers['x-active-entity'] || req.headers['x-entity'] || '').toUpperCase();
 
     const hasBoth =
+      isUnrestrictedAdmin ||
       userEntities.includes('ALL') ||
       VALID_ENTITIES.filter((e) => e !== 'ALL').every((e) =>
         userEntities.includes(e)
@@ -24,7 +27,9 @@ const entityScope = async (req, res, next) => {
       if (!requested && hasBoth) {
         requested = 'ALL';
       } else {
-        const defaultEntity = userEntities.find((e) => VALID_ENTITIES.includes(e) && e !== 'ALL');
+        const defaultEntity =
+          userEntities.find((e) => VALID_ENTITIES.includes(e) && e !== 'ALL') ||
+          (isUnrestrictedAdmin ? 'ATA' : null);
         if (defaultEntity) {
           requested = defaultEntity;
         } else {
@@ -46,7 +51,7 @@ const entityScope = async (req, res, next) => {
           detail: 'Consolidated view requires access to both ATA and LTA entities',
         });
       }
-    } else if (!userEntities.includes(requested) && !userEntities.includes('ALL')) {
+    } else if (!isUnrestrictedAdmin && !userEntities.includes(requested) && !userEntities.includes('ALL')) {
       throw new AppError({
         statusCode: 403,
         title: 'Forbidden',

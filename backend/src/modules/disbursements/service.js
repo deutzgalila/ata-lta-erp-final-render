@@ -54,14 +54,11 @@ const {
   syncLinkedClientFundDisbursementsForInvoice,
   unlinkAndRevertClientFundDisbursements,
 } = require('./billingLifecycleSync');
-
-const isAccountingOnlyUser = (user) => {
-  if (!user || user.role === 'Admin') return false;
-  return (
-    String(user.role || '').toLowerCase() === 'accounting' ||
-    (user.departments || []).some((d) => String(d).toLowerCase() === 'accounting')
-  );
-};
+const {
+  isAdminUser: isAdminRole,
+  isAccountingOnlyUser,
+  hasDepartment,
+} = require('../../lib/permissions');
 
 const canAccountingViewDisbursement = (record, userId) => {
   if (!record) return false;
@@ -463,11 +460,15 @@ const getDisbursementCounts = async ({ entityId, user }) => {
     return data?.id;
   };
 
+  const isAdmin = isAdminRole(user);
+  const userEntities = (user?.entities || []).map((c) => String(c).toUpperCase());
+
   const entityIds = [];
   if (entityId === 'ALL') {
-    const codes = (user?.entities || []).filter((c) =>
-      VALID_ENTITY_CODES.includes(c.toUpperCase())
-    );
+    const codes =
+      userEntities.includes('ALL') || (isAdmin && userEntities.length === 0)
+        ? VALID_ENTITY_CODES
+        : userEntities.filter((c) => VALID_ENTITY_CODES.includes(c));
     const resolved = await Promise.all(codes.map(resolve));
     entityIds.push(...resolved.filter(Boolean));
   } else {
@@ -487,7 +488,6 @@ const getDisbursementCounts = async ({ entityId, user }) => {
     };
   }
 
-  const isAdmin = user?.role === 'Admin';
   let concernedWrIds = [];
   if (!isAdmin) {
     if (!user || !user.id) {
@@ -922,11 +922,19 @@ const listDisbursements = async ({ entityId, filters = {}, user }) => {
   } = filters;
   const isArchived = archived === true || archived === 'true';
 
+  if (!user || !user.id) {
+    return { data: [], count: 0 };
+  }
+
+  const isAdmin = isAdminRole(user);
+  const userEntities = (user?.entities || []).map((c) => String(c).toUpperCase());
+
   let entityIds = null;
   if (entityId === 'ALL') {
-    const codes = (user?.entities || []).filter((c) =>
-      VALID_ENTITY_CODES.includes(c.toUpperCase())
-    );
+    const codes =
+      userEntities.includes('ALL') || (isAdmin && userEntities.length === 0)
+        ? VALID_ENTITY_CODES
+        : userEntities.filter((c) => VALID_ENTITY_CODES.includes(c));
     const resolved = await Promise.all(
       codes.map(async (code) => {
         const { data } = await supabaseAdmin
@@ -943,11 +951,6 @@ const listDisbursements = async ({ entityId, filters = {}, user }) => {
     }
   }
 
-  if (!user || !user.id) {
-    return { data: [], count: 0 };
-  }
-
-  const isAdmin = user.role === 'Admin';
   let concernedWrIds = null;
   if (!isAdmin) {
     concernedWrIds = await getUserConcernedWorkRequestIds(user, { entityId });
@@ -1359,10 +1362,8 @@ const updateDisbursement = async ({ entityId, id, userId, data, user, internal =
   const effectiveUser = await resolveDisbursementCaller({ user, userId, internal });
   const existing = await getDisbursementById({ entityId, id, user: effectiveUser, internal });
 
-  const isAccountingUser =
-    String(effectiveUser?.role || '').toLowerCase() === 'accounting' ||
-    (effectiveUser?.departments || []).some((d) => String(d).toLowerCase() === 'accounting');
-  const isAdminUser = effectiveUser?.role === 'Admin';
+  const isAccountingUser = hasDepartment(effectiveUser, 'Accounting');
+  const isAdminUser = isAdminRole(effectiveUser);
 
   const targetLinkedInvoiceId =
     data.linkedInvoiceId !== undefined

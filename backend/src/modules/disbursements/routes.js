@@ -9,7 +9,7 @@ const express = require('express');
 const router = express.Router();
 const { disbursementsController } = require('./controller');
 const { requirePermission, computePermissions } = require('../../middleware/rbac');
-const { hasPermission } = require('../../lib/permissions');
+const { hasPermission, isAdminUser, hasDepartment } = require('../../lib/permissions');
 const { audit } = require('../../middleware/audit');
 const { resolveEntity } = require('../../middleware/resolveEntity');
 const { receiptEntityGuard } = require('../../middleware/receiptEntityGuard');
@@ -38,7 +38,7 @@ const requireAdmin = (req, res, next) => {
   req.userPermissions = permissions;
 
   const isAdmin =
-    req.user.role === 'Admin' ||
+    isAdminUser(req.user) ||
     hasPermission(permissions, 'disbursement:approve') ||
     hasPermission(permissions, 'disbursement:*');
 
@@ -74,10 +74,8 @@ const requireFundingPermission = (req, res, next) => {
   const permissions = computePermissions(req.user);
   req.userPermissions = permissions;
 
-  const isAccounting =
-    String(req.user.role || '').toLowerCase() === 'accounting' ||
-    (req.user.departments || []).some((d) => String(d).toLowerCase() === 'accounting');
-  const isAdmin = req.user.role === 'Admin';
+  const isAccounting = hasDepartment(req.user, 'Accounting');
+  const isAdmin = isAdminUser(req.user);
   const hasFundingPerm = isAdmin || isAccounting;
 
   if (!hasFundingPerm) {
