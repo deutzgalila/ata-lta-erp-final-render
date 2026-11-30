@@ -13,7 +13,7 @@ export interface TemplateScopeEntitlement {
 export function deriveScopeEntitlement(
   entities?: readonly string[] | null
 ): TemplateScopeEntitlement {
-  const list = entities ?? [];
+  const list = (entities ?? []).map((e) => String(e).trim().toUpperCase());
   const hasAllEntities = list.includes('ALL');
   const canAccessATA = hasAllEntities || list.includes('ATA');
   const canAccessLTA = hasAllEntities || list.includes('LTA');

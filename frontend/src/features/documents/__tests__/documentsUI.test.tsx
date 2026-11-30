@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { DocumentFilterBar } from '../components/DocumentFilterBar';
 import { DocumentTable } from '../components/DocumentTable';
 import { DocumentLifecycleModal } from '../components/DocumentLifecycleModal';
+import DocumentsPage from '@/routes/documents';
+import { useSessionStore } from '@/lib/session';
 import type { DmsDocument } from '../api/types';
 
 describe('Documents DMS UI Components', () => {
@@ -145,6 +148,55 @@ describe('Documents DMS UI Components', () => {
 
       const updateButton = screen.getByRole('button', { name: /Update Lifecycle/i });
       expect(updateButton).toBeDefined();
+    });
+  });
+
+  describe('DocumentsPage hook-order stability', () => {
+    it('transitions cleanly from denied to allowed permissions without a React hook-order error', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ data: [], meta: { total: 0, page: 1, limit: 50 } }),
+      });
+
+      useSessionStore.getState().setSession({
+        user: {
+          id: 'u-doc-perm-transition',
+          email: 'staff@ata-lta.ph',
+          name: 'Staff User',
+          role: 'Staff',
+          departments: ['Operations'],
+          entities: ['ATA'],
+        },
+        permissions: [],
+        activeEntity: 'ATA',
+      });
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/documents']}>
+            <DocumentsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      expect(screen.getByText(/dms:view/i)).toBeInTheDocument();
+
+      useSessionStore.getState().setSession({
+        user: {
+          id: 'u-doc-perm-transition',
+          email: 'staff@ata-lta.ph',
+          name: 'Staff User',
+          role: 'Staff',
+          departments: ['Operations'],
+          entities: ['ATA'],
+        },
+        permissions: ['dms:view'],
+        activeEntity: 'ATA',
+      });
+
+      expect(await screen.findByTestId('documents-page')).toBeInTheDocument();
     });
   });
 });

@@ -148,6 +148,36 @@ const sharedOtherTemplate: RetainerTemplate = {
   ],
 };
 
+/** Scoped "other" template bound strictly to ATA. */
+const scopedAtaOtherTemplate: RetainerTemplate = {
+  id: 'tpl-other-ata-scoped',
+  entity: 'ATA',
+  entity_id: 'e83dc90b-d9b5-4854-8adf-7fe21c2e6822',
+  is_shared: false,
+  isShared: false,
+  name: 'ATA Scoped Other Template',
+  title: 'ATA Scoped Other Template',
+  description: 'ATA-only ad-hoc procedure',
+  template_type: 'other',
+  client_id: null,
+  clientId: null,
+  schedule: null,
+  priority: 'Normal',
+  pf_amount: 0,
+  pfAmount: 0,
+  recurrence: 'none',
+  created_at: '2026-10-01T00:00:00Z',
+  updated_at: '2026-10-01T00:00:00Z',
+  tasks: [
+    {
+      local_id: 'task_1',
+      title: 'Prepare ATA Filing',
+      phase: 'pre_processing',
+      assignees: [],
+    },
+  ],
+};
+
 describe('Generate modals target entity', () => {
   const originalFetch = global.fetch;
   let generateBodies: Array<Record<string, unknown>> = [];
@@ -190,7 +220,7 @@ describe('Generate modals target entity', () => {
           json: () =>
             Promise.resolve({
               data: isOther
-                ? [sharedOtherTemplate]
+                ? [sharedOtherTemplate, scopedAtaOtherTemplate]
                 : [sharedRetainerWithAtaClient, sharedRetainerNoClient],
             }),
         });
@@ -356,6 +386,57 @@ describe('Generate modals target entity', () => {
       await screen.findByRole('option', { name: /BioHealth Pharma Corp/ })
     ).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Acme Advisory Group/ })).toBeNull();
+    expect(screen.getByTestId('target-entity-label')).toHaveTextContent('LTA');
+  });
+
+  it('(e) restricts clients to the template entity for a scoped other template under ALL workspace', async () => {
+    setWorkspace('ALL');
+    const { wrapper } = createHarness();
+    render(
+      <OtherTemplateGenerateModal
+        isOpen={true}
+        preselectedTemplateId="tpl-other-ata-scoped"
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const clientSelect = await screen.findByTestId('other-template-client-select');
+    fireEvent.pointerDown(clientSelect, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(clientSelect, { key: 'ArrowDown', code: 'ArrowDown' });
+
+    expect(
+      await screen.findByRole('option', { name: /Acme Advisory Group/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /BioHealth Pharma Corp/ })).toBeNull();
+    expect(screen.getByTestId('target-entity-label')).toHaveTextContent('ATA');
+  });
+
+  it('(f) lists both entities for a shared other template under ALL workspace and derives target from selected client', async () => {
+    setWorkspace('ALL');
+    const { wrapper } = createHarness();
+    render(
+      <OtherTemplateGenerateModal
+        isOpen={true}
+        preselectedTemplateId="tpl-other-shared"
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const clientSelect = await screen.findByTestId('other-template-client-select');
+    expect(screen.getByTestId('target-entity-label')).toHaveTextContent('Not selected');
+
+    fireEvent.pointerDown(clientSelect, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(clientSelect, { key: 'ArrowDown', code: 'ArrowDown' });
+
+    expect(
+      await screen.findByRole('option', { name: /Acme Advisory Group/ })
+    ).toBeInTheDocument();
+    const ltaOption = await screen.findByRole('option', { name: /BioHealth Pharma Corp/ });
+    expect(ltaOption).toBeInTheDocument();
+
+    fireEvent.click(ltaOption);
     expect(screen.getByTestId('target-entity-label')).toHaveTextContent('LTA');
   });
 });

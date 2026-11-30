@@ -474,5 +474,40 @@ describe('Clients UI Components & RBAC Integration', () => {
         expect(sortedRows[1]).toHaveTextContent('RDO 047');
       });
     });
+
+    it('transitions cleanly from denied to allowed permissions without a React hook-order error', async () => {
+      useSessionStore.getState().setSession({
+        user: {
+          id: 'u-perm-transition',
+          email: 'staff@ata-lta.ph',
+          name: 'Staff User',
+          role: 'Staff',
+          departments: ['Operations'],
+          entities: ['ATA'],
+        },
+        permissions: [],
+        activeEntity: 'ATA',
+      });
+
+      const { wrapper } = createWrapper();
+      render(<ClientsPage />, { wrapper });
+
+      expect(screen.getByText(/clients:view/i)).toBeInTheDocument();
+
+      useSessionStore.getState().setSession({
+        user: {
+          id: 'u-perm-transition',
+          email: 'staff@ata-lta.ph',
+          name: 'Staff User',
+          role: 'Staff',
+          departments: ['Operations'],
+          entities: ['ATA'],
+        },
+        permissions: ['clients:view'],
+        activeEntity: 'ATA',
+      });
+
+      expect(await screen.findByTestId('clients-page')).toBeInTheDocument();
+    });
   });
 });

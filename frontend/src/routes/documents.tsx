@@ -201,23 +201,8 @@ export default function DocumentsPage() {
     }
   };
 
-  // Feature Flag Guard
-  if (!isModuleEnabled('Documents')) {
-    return (
-      <ModulePlaceholder
-        name="Documents"
-        description="Document Management System (DMS), client files, and secure digital records."
-      />
-    );
-  }
-
-  // Permission Guard
-  if (!canView) {
-    return <Forbidden requiredPermission="dms:view" />;
-  }
-
-  const rawDocuments = listResponse?.data ?? [];
   const documents = useMemo(() => {
+    const rawDocuments = listResponse?.data ?? [];
     return rawDocuments.filter((doc) => {
       if (workRequest !== 'all') {
         const wrId = doc.work_request_id || doc.workRequestId;
@@ -240,7 +225,7 @@ export default function DocumentsPage() {
       }
       return true;
     });
-  }, [rawDocuments, workRequest, client, employee, dueDate]);
+  }, [listResponse?.data, workRequest, client, employee, dueDate]);
 
   const total = hasSecondaryFilters ? documents.length : (listResponse?.meta?.total ?? documents.length);
 
@@ -254,6 +239,21 @@ export default function DocumentsPage() {
     const startIndex = (page - 1) * limit;
     return documents.slice(startIndex, startIndex + limit);
   }, [documents, hasSecondaryFilters, limit, page]);
+
+  // Feature Flag Guard
+  if (!isModuleEnabled('Documents')) {
+    return (
+      <ModulePlaceholder
+        name="Documents"
+        description="Document Management System (DMS), client files, and secure digital records."
+      />
+    );
+  }
+
+  // Permission Guard
+  if (!canView) {
+    return <Forbidden requiredPermission="dms:view" />;
+  }
 
   return (
     <div className="w-full space-y-6" data-testid="documents-page">
