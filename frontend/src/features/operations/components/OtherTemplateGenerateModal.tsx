@@ -74,7 +74,7 @@ export function OtherTemplateGenerateModal({
   onSuccess,
 }: OtherTemplateGenerateModalProps) {
   const navigate = useNavigate();
-  const [templateId, setTemplateId] = useState<string>('');
+  const [templateId, setTemplateId] = useState<string>(preselectedTemplateId || '');
   const [clientId, setClientId] = useState<string>('');
   const [clientSearch, setClientSearch] = useState<string>('');
   const [clientSort, setClientSort] = useState<ClientSortOption>(DEFAULT_CLIENT_SORT);
@@ -127,14 +127,12 @@ export function OtherTemplateGenerateModal({
     );
   }, [allTemplates]);
 
-  // Set initial template
+  // Sync preselected template when modal opens or preselection changes (keep dropdown editable)
   useEffect(() => {
-    if (preselectedTemplateId) {
-      setTemplateId(preselectedTemplateId);
-    } else if (otherTemplates.length > 0 && !templateId && otherTemplates[0]) {
-      setTemplateId(otherTemplates[0].id);
+    if (isOpen) {
+      setTemplateId(preselectedTemplateId || '');
     }
-  }, [preselectedTemplateId, otherTemplates, templateId]);
+  }, [isOpen, preselectedTemplateId]);
 
   const selectedTemplate = otherTemplates.find((t) => t.id === templateId);
 

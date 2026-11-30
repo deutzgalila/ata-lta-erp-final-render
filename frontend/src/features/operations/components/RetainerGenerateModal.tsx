@@ -48,6 +48,7 @@ import type {
 export interface RetainerGenerateModalProps {
   isOpen: boolean;
   onClose: () => void;
+  preselectedTemplateId?: string | null;
   onSuccess?: (res: RetainerGenerateResponse) => void;
 }
 
@@ -66,9 +67,10 @@ interface BlueprintTask {
 export function RetainerGenerateModal({
   isOpen,
   onClose,
+  preselectedTemplateId,
   onSuccess,
 }: RetainerGenerateModalProps) {
-  const [templateId, setTemplateId] = useState<string>('');
+  const [templateId, setTemplateId] = useState<string>(preselectedTemplateId || '');
   const [periodLabel, setPeriodLabel] = useState<string>(
     String(new Date().getFullYear())
   );
@@ -117,6 +119,13 @@ export function RetainerGenerateModal({
 
   const { generateFromTemplate } = useRetainerMutations();
   const activeEntity = useSessionStore((state) => state.activeEntity);
+
+  // Sync preselected template when modal opens or preselection changes
+  useEffect(() => {
+    if (isOpen) {
+      setTemplateId(preselectedTemplateId || '');
+    }
+  }, [isOpen, preselectedTemplateId]);
 
   const selectedTemplate = templates.find((t) => t.id === templateId);
 
@@ -470,12 +479,15 @@ export function RetainerGenerateModal({
               <SelectContent className="rounded-[8px] border-[#E2E8F0] bg-[#FFFFFF]">
                 <SelectItem value="unselected" className="text-xs">— Choose Template —</SelectItem>
                 {templates.map((tpl) => {
-                  const entityCode =
-                    (tpl.entity && tpl.entity.length <= 4 ? tpl.entity : undefined) ||
-                    ((tpl as any).entities?.code && (tpl as any).entities.code.length <= 4
-                      ? (tpl as any).entities.code
-                      : undefined) ||
-                    resolveEntityCodeFromUUID(tpl.entity_id);
+                  const isShared = Boolean(tpl.isShared ?? tpl.is_shared);
+                  const entityCode = isShared
+                    ? undefined
+                    : (tpl.entity && tpl.entity.length <= 4 ? tpl.entity : undefined) ||
+                      ((tpl as { entities?: { code?: string } }).entities?.code &&
+                      (tpl as { entities?: { code?: string } }).entities!.code!.length <= 4
+                        ? (tpl as { entities?: { code?: string } }).entities!.code
+                        : undefined) ||
+                      resolveEntityCodeFromUUID(tpl.entity_id);
                   const metaParts: string[] = [];
                   if (entityCode) {
                     metaParts.push(entityCode);

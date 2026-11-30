@@ -162,6 +162,7 @@ export default function OperationsPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingWr, setEditingWr] = useState<WorkRequest | null>(null);
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
+  const [generateRetainerTemplateId, setGenerateRetainerTemplateId] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<RetainerTemplate | null>(null);
   const [isOtherTemplateModalOpen, setIsOtherTemplateModalOpen] = useState(false);
@@ -418,7 +419,10 @@ export default function OperationsPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsGenerateModalOpen(true)}
+              onClick={() => {
+                setGenerateRetainerTemplateId(null);
+                setIsGenerateModalOpen(true);
+              }}
               className="text-xs font-medium rounded-[6px] border border-[#E2E8F0] bg-[#FFFFFF] text-[#1E293B] hover:bg-[#F8FAFC] gap-1.5 shadow-2xs cursor-pointer"
               data-testid="generate-retainer-btn"
             >
@@ -627,7 +631,10 @@ export default function OperationsPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setIsGenerateModalOpen(true)}
+                    onClick={() => {
+                      setGenerateRetainerTemplateId(null);
+                      setIsGenerateModalOpen(true);
+                    }}
                     className="text-xs gap-1.5"
                     data-testid="generate-template-btn"
                   >
@@ -650,84 +657,102 @@ export default function OperationsPage() {
                   <div
                     key={tpl.id}
                     onClick={() => setViewingTemplate(tpl)}
-                    className="p-4 bg-slate-50/60 border border-slate-200 rounded-lg space-y-2 hover:border-slate-300 transition-colors cursor-pointer"
+                    className="p-4 bg-slate-50/60 border border-slate-200 rounded-lg flex flex-col justify-between gap-2.5 hover:border-slate-300 hover:bg-white transition-colors cursor-pointer"
                     data-testid={`template-card-${tpl.id}`}
                   >
-                    <div className="flex items-start justify-between">
-                      <h4 className="font-bold text-xs text-slate-900">{tpl.name}</h4>
-                      <div className="flex items-center gap-1.5">
-                        {canEditRetainers && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingTemplate(tpl);
-                              setIsTemplateModalOpen(true);
-                            }}
-                            className="text-xs font-medium hover:underline px-1 text-[#1D4ED8]"
-                            data-testid={`edit-template-btn-${tpl.id}`}
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {isTemplateShared(tpl) ? (
-                          <Badge variant="outline" size="compact">
-                            Both
-                          </Badge>
-                        ) : (
-                          entityCode && (
-                            <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
-                              {entityCode}
-                            </Badge>
-                          )
-                        )}
-                        {canEditRetainers && (
-                          <div className="relative inline-block" data-actions-menu>
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-bold text-xs text-slate-900 leading-snug">{tpl.name}</h4>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canEditRetainers && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setOpenActionMenuId((prev) => (prev === tpl.id ? null : tpl.id));
+                                setEditingTemplate(tpl);
+                                setIsTemplateModalOpen(true);
                               }}
-                              className="p-1 rounded text-[#475569] hover:text-[#1E293B] hover:bg-[#E2E8F0]/60 transition-colors cursor-pointer"
-                              data-testid={`template-actions-menu-btn-${tpl.id}`}
-                              aria-label="Template actions"
+                              className="text-xs font-medium hover:underline px-1 text-[#1D4ED8] cursor-pointer"
+                              data-testid={`edit-template-btn-${tpl.id}`}
                             >
-                              <MoreVertical className="h-4 w-4" />
+                              Edit
                             </button>
-                            {openActionMenuId === tpl.id && (
-                              <div className="absolute right-0 top-full mt-1 w-32 bg-[#FFFFFF] border border-[#E2E8F0] rounded-md shadow-md py-1 z-20">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setOpenActionMenuId(null);
-                                    setTemplateToDelete(tpl);
-                                  }}
-                                  className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#DC2626] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-                                  data-testid={`delete-template-btn-${tpl.id}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
-                                  Delete
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          )}
+                          {isTemplateShared(tpl) ? (
+                            <Badge variant="outline" size="compact">
+                              Both
+                            </Badge>
+                          ) : (
+                            entityCode && (
+                              <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
+                                {entityCode}
+                              </Badge>
+                            )
+                          )}
+                          {canEditRetainers && (
+                            <div className="relative inline-block" data-actions-menu>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenActionMenuId((prev) => (prev === tpl.id ? null : tpl.id));
+                                }}
+                                className="p-1 rounded text-[#475569] hover:text-[#1E293B] hover:bg-[#E2E8F0]/60 transition-colors cursor-pointer"
+                                data-testid={`template-actions-menu-btn-${tpl.id}`}
+                                aria-label="Template actions"
+                              >
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+                              {openActionMenuId === tpl.id && (
+                                <div className="absolute right-0 top-full mt-1 w-32 bg-[#FFFFFF] border border-[#E2E8F0] rounded-md shadow-md py-1 z-20">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenActionMenuId(null);
+                                      setTemplateToDelete(tpl);
+                                    }}
+                                    className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#DC2626] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                                    data-testid={`delete-template-btn-${tpl.id}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                                    Delete
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
+                      {tpl.description && (
+                        <p className="text-xs text-slate-600 line-clamp-2">{tpl.description}</p>
+                      )}
                     </div>
-                  {tpl.description && (
-                    <p className="text-xs text-slate-600 line-clamp-2">{tpl.description}</p>
-                  )}
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-xs text-slate-500">
-                    <span className="capitalize">{tpl.recurrence} recurrence</span>
-                    <Badge variant="secondary" size="compact">
-                      {tpl.defaultPriority || tpl.priority} Priority
-                    </Badge>
+                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 text-xs text-slate-500">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span className="capitalize truncate">{tpl.recurrence} recurrence</span>
+                        <Badge variant="secondary" size="compact">
+                          {tpl.defaultPriority || tpl.priority} Priority
+                        </Badge>
+                      </div>
+                      {canUseRetainers && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setGenerateRetainerTemplateId(tpl.id);
+                            setIsGenerateModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] hover:border-[#93C5FD] transition-colors cursor-pointer shrink-0"
+                          data-testid={`generate-card-retainer-template-btn-${tpl.id}`}
+                        >
+                          <Zap className="h-3 w-3" /> Generate
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           </div>
         </TabsContent>
@@ -813,80 +838,81 @@ export default function OperationsPage() {
                       <div
                         key={tpl.id}
                         onClick={() => setViewingTemplate(tpl)}
-                        className="p-4 bg-slate-50/60 border border-slate-200 rounded-lg space-y-2 hover:border-slate-300 transition-colors cursor-pointer"
+                        className="p-4 bg-slate-50/60 border border-slate-200 rounded-lg flex flex-col justify-between gap-2.5 hover:border-slate-300 hover:bg-white transition-colors cursor-pointer"
                         data-testid={`other-template-card-${tpl.id}`}
                       >
-                        <div className="flex items-start justify-between">
-                          <h4 className="font-bold text-xs text-slate-900">{tpl.name || tpl.title}</h4>
-                          <div className="flex items-center gap-1.5">
-                            {isTemplateShared(tpl) ? (
-                              <Badge variant="outline" size="compact">
-                                Both
-                              </Badge>
-                            ) : (
-                              entityCode && (
-                                <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
-                                  {entityCode}
-                                </Badge>
-                              )
-                            )}
-                          </div>
-                        </div>
-                      {tpl.description && (
-                        <p className="text-xs text-slate-600 line-clamp-2">{tpl.description}</p>
-                      )}
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-xs text-slate-500">
-                        <Badge variant="secondary" size="compact" data-testid={`task-count-pill-${tpl.id}`}>
-                          {(tpl.tasks || []).length} tasks
-                        </Badge>
-                        <div className="flex items-center gap-2">
-                          {canEditRetainers && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setEditingOtherTemplate(tpl);
-                                  setIsOtherTemplateModalOpen(true);
-                                }}
-                                className="text-xs font-medium hover:underline px-1 text-[#1D4ED8]"
-                                data-testid={`edit-other-template-btn-${tpl.id}`}
-                              >
-                                Edit
-                              </button>
-                              <div className="relative inline-block" data-actions-menu>
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-bold text-xs text-slate-900 leading-snug">{tpl.name || tpl.title}</h4>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {canEditRetainers && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setOpenActionMenuId((prev) => (prev === tpl.id ? null : tpl.id));
+                                    setEditingOtherTemplate(tpl);
+                                    setIsOtherTemplateModalOpen(true);
                                   }}
-                                  className="p-1 rounded text-[#475569] hover:text-[#1E293B] hover:bg-[#E2E8F0]/60 transition-colors cursor-pointer"
-                                  data-testid={`other-template-actions-menu-btn-${tpl.id}`}
-                                  aria-label="Other template actions"
+                                  className="text-xs font-medium hover:underline px-1 text-[#1D4ED8] cursor-pointer"
+                                  data-testid={`edit-other-template-btn-${tpl.id}`}
                                 >
-                                  <MoreVertical className="h-3.5 w-3.5" />
+                                  Edit
                                 </button>
-                                {openActionMenuId === tpl.id && (
-                                  <div className="absolute right-0 bottom-full mb-1 w-32 bg-[#FFFFFF] border border-[#E2E8F0] rounded-md shadow-md py-1 z-20">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setOpenActionMenuId(null);
-                                        setTemplateToDelete(tpl);
-                                      }}
-                                      className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#DC2626] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-                                      data-testid={`delete-other-template-btn-${tpl.id}`}
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
-                                      Delete
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            </>
+                              )}
+                              {isTemplateShared(tpl) ? (
+                                <Badge variant="outline" size="compact">
+                                  Both
+                                </Badge>
+                              ) : (
+                                entityCode && (
+                                  <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
+                                    {entityCode}
+                                  </Badge>
+                                )
+                              )}
+                              {canEditRetainers && (
+                                <div className="relative inline-block" data-actions-menu>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenActionMenuId((prev) => (prev === tpl.id ? null : tpl.id));
+                                    }}
+                                    className="p-1 rounded text-[#475569] hover:text-[#1E293B] hover:bg-[#E2E8F0]/60 transition-colors cursor-pointer"
+                                    data-testid={`other-template-actions-menu-btn-${tpl.id}`}
+                                    aria-label="Other template actions"
+                                  >
+                                    <MoreVertical className="h-4 w-4" />
+                                  </button>
+                                  {openActionMenuId === tpl.id && (
+                                    <div className="absolute right-0 top-full mt-1 w-32 bg-[#FFFFFF] border border-[#E2E8F0] rounded-md shadow-md py-1 z-20">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setOpenActionMenuId(null);
+                                          setTemplateToDelete(tpl);
+                                        }}
+                                        className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#DC2626] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                                        data-testid={`delete-other-template-btn-${tpl.id}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                                        Delete
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          {tpl.description && (
+                            <p className="text-xs text-slate-600 line-clamp-2">{tpl.description}</p>
                           )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 text-xs text-slate-500">
+                          <Badge variant="secondary" size="compact" data-testid={`task-count-pill-${tpl.id}`}>
+                            {(tpl.tasks || []).length} tasks
+                          </Badge>
                           {canUseRetainers && (
                             <button
                               type="button"
@@ -895,7 +921,7 @@ export default function OperationsPage() {
                                 setGenerateOtherTemplateId(tpl.id);
                                 setIsOtherGenerateModalOpen(true);
                               }}
-                              className="text-xs font-medium hover:underline flex items-center gap-0.5 px-1 text-[#1D4ED8]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] hover:border-[#93C5FD] transition-colors cursor-pointer shrink-0"
                               data-testid={`generate-card-other-template-btn-${tpl.id}`}
                             >
                               <Zap className="h-3 w-3" /> Generate
@@ -903,7 +929,6 @@ export default function OperationsPage() {
                           )}
                         </div>
                       </div>
-                    </div>
                   );
                 })}
                 </div>
@@ -962,7 +987,11 @@ export default function OperationsPage() {
       {isGenerateModalOpen && (
         <RetainerGenerateModal
           isOpen={isGenerateModalOpen}
-          onClose={() => setIsGenerateModalOpen(false)}
+          preselectedTemplateId={generateRetainerTemplateId}
+          onClose={() => {
+            setIsGenerateModalOpen(false);
+            setGenerateRetainerTemplateId(null);
+          }}
         />
       )}
 
@@ -1008,6 +1037,16 @@ export default function OperationsPage() {
         }}
         onDelete={(tpl) => {
           setTemplateToDelete(tpl);
+        }}
+        onGenerate={(tpl) => {
+          setViewingTemplate(null);
+          if (tpl.template_type === 'other' || tpl.templateType === 'other') {
+            setGenerateOtherTemplateId(tpl.id);
+            setIsOtherGenerateModalOpen(true);
+          } else {
+            setGenerateRetainerTemplateId(tpl.id);
+            setIsGenerateModalOpen(true);
+          }
         }}
       />
 

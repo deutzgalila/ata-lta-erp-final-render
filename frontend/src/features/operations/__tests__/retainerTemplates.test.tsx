@@ -502,4 +502,93 @@ describe('Retainer Templates Engine & Details Modal Tests', () => {
       'false'
     );
   });
+
+  it('quick-generates from a Retainer Template card with the clicked template prefilled and editable', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const quickGenBtn = await screen.findByTestId(
+      'generate-card-retainer-template-btn-tpl-ret-shared'
+    );
+    fireEvent.click(quickGenBtn);
+
+    // Must NOT open the detail modal (click propagation stopped)
+    expect(screen.queryByTestId('template-detail-modal')).not.toBeInTheDocument();
+
+    const generateModal = await screen.findByTestId('retainer-generate-modal');
+    expect(generateModal).toBeInTheDocument();
+
+    const templateSelect = within(generateModal).getByTestId('template-select');
+    await waitFor(() => {
+      expect(templateSelect).toHaveTextContent('Cross-Entity Compliance Retainer');
+    });
+    // Shared template omits provenance (ATA) suffix
+    expect(templateSelect.textContent).not.toContain('(ATA)');
+
+    // Dropdown stays editable: user can switch to the scoped template
+    fireEvent.pointerDown(templateSelect, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(templateSelect, { key: 'ArrowDown', code: 'ArrowDown' });
+    const otherOption = await screen.findByRole('option', {
+      name: 'Monthly Accounting & Tax Retainer (ATA • annual)',
+    });
+    fireEvent.click(otherOption);
+    await waitFor(() => {
+      expect(templateSelect).toHaveTextContent('Monthly Accounting & Tax Retainer (ATA • annual)');
+    });
+  });
+
+  it('opens RetainerGenerateModal unselected when triggered from the directory header Generate button', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId('template-card-tpl-ret-1');
+    fireEvent.click(screen.getByTestId('generate-template-btn'));
+
+    const generateModal = await screen.findByTestId('retainer-generate-modal');
+    expect(within(generateModal).getByTestId('template-select')).toHaveTextContent(
+      '— Choose Template —'
+    );
+  });
+
+  it('shows Both badge in template-detail-modal for a shared Retainer Template and supports quick generate from detail footer', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const sharedCard = await screen.findByTestId('template-card-tpl-ret-shared');
+    fireEvent.click(sharedCard);
+
+    const detailModal = await screen.findByTestId('template-detail-modal');
+    expect(within(detailModal).getByText('Both')).toBeInTheDocument();
+    expect(within(detailModal).queryByText('ATA')).not.toBeInTheDocument();
+
+    fireEvent.click(within(detailModal).getByTestId('detail-generate-template-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('template-detail-modal')).not.toBeInTheDocument();
+    });
+    const generateModal = await screen.findByTestId('retainer-generate-modal');
+    await waitFor(() => {
+      expect(within(generateModal).getByTestId('template-select')).toHaveTextContent(
+        'Cross-Entity Compliance Retainer'
+      );
+    });
+  });
 });
