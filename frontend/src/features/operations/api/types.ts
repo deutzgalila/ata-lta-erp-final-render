@@ -451,6 +451,7 @@ export interface RetainerTemplate {
   id: string;
   entity_id: string;
   entity?: EntityCode;
+  entities?: { code?: string | null } | null;
   isShared?: boolean;
   is_shared?: boolean;
   name: string;

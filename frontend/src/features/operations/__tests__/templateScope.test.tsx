@@ -404,7 +404,7 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
   it('restores an old retainer draft that stores entity instead of scope', async () => {
     setSession(['ATA', 'LTA'], 'ATA');
     window.localStorage.setItem(
-      'erp_retainer_template_draft_new:u-mgr-1',
+      'erp_retainer_template_draft_new',
       JSON.stringify({
         name: 'Drafted LTA Template',
         description: '',
@@ -447,7 +447,7 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
   it('restores an old other-template draft that stores entity instead of scope', async () => {
     setSession(['ATA', 'LTA'], 'ATA');
     window.localStorage.setItem(
-      'erp_other_template_draft_new:u-mgr-1',
+      'erp_other_template_draft_new',
       JSON.stringify({
         title: 'Drafted LTA Other Blueprint',
         description: '',
