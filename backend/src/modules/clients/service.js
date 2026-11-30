@@ -117,10 +117,17 @@ const loadRelated = async (clientIds, { user } = {}) => {
   const chunkSize = 200;
   for (let i = 0; i < clientIds.length; i += chunkSize) {
     const chunk = clientIds.slice(i, i + chunkSize);
-    const [{ data: cdRows }, { data: rcRows }] = await Promise.all([
+    const [{ data: cdRows, error: cdError }, { data: rcRows, error: rcError }] = await Promise.all([
       supabaseAdmin.from('client_contact_details').select('*').in('client_id', chunk),
       supabaseAdmin.from('client_related_companies').select('*').in('client_id', chunk),
     ]);
+    if (cdError || rcError) {
+      throw new AppError({
+        statusCode: 500,
+        title: 'Database Error',
+        detail: 'Failed to load related client records',
+      });
+    }
 
     (cdRows || []).forEach((row) => {
       if (!contactDetails.has(row.client_id)) contactDetails.set(row.client_id, []);

@@ -143,7 +143,7 @@ describe('Related client summaries', () => {
     expect(detailRes.body.data.relatedCompanies[0].relatedClient).toBeNull();
   });
 
-  it('fails closed with 500 when the related clients query errors and projects only summary columns', async () => {
+  it('projects only summary columns for the related clients batch lookup and fails closed on query errors', async () => {
     const token = registerUser({
       id: randomUUID(),
       email: 'entitled-proj@ata-lta.ph',
@@ -152,15 +152,23 @@ describe('Related client summaries', () => {
       entities: ['ATA', 'LTA'],
     });
 
-    const selectedCols = [];
+    const clientQueries = [];
     const originalFrom = supabaseAdmin.from.bind(supabaseAdmin);
     const spy = jest.spyOn(supabaseAdmin, 'from').mockImplementation((table) => {
       const builder = originalFrom(table);
       if (table === 'clients') {
+        const record = { cols: null, inCol: null, inValues: null };
+        clientQueries.push(record);
         const origSelect = builder.select.bind(builder);
         builder.select = (cols, opts) => {
-          selectedCols.push(cols);
+          record.cols = cols;
           return origSelect(cols, opts);
+        };
+        const origIn = builder.in.bind(builder);
+        builder.in = (col, values) => {
+          record.inCol = col;
+          record.inValues = values;
+          return origIn(col, values);
         };
       }
       return builder;
@@ -176,8 +184,12 @@ describe('Related client summaries', () => {
       spy.mockRestore();
     }
 
-    // Related client lookup must not use select('*')
-    expect(selectedCols).toContain('id, name, client_number, entity_id, status');
+    // Assert the related-client batch lookup specifically (not any other clients query)
+    const relatedLookupQueries = clientQueries.filter(
+      (q) => q.inCol === 'id' && Array.isArray(q.inValues) && q.inValues.includes(ltaClientId)
+    );
+    expect(relatedLookupQueries).toHaveLength(1);
+    expect(relatedLookupQueries[0].cols).toBe('id, name, client_number, entity_id, status');
 
     // Simulate a database failure on the related clients batch lookup
     let clientsQueryCount = 0;
@@ -204,6 +216,41 @@ describe('Related client summaries', () => {
       expect(res.status).toBe(500);
     } finally {
       errSpy.mockRestore();
+    }
+  });
+
+  it('fails closed with 500 when client_contact_details or client_related_companies query errors', async () => {
+    const token = registerUser({
+      id: randomUUID(),
+      email: 'related-errors@ata-lta.ph',
+      name: 'Related Errors User',
+      role: 'Admin',
+      entities: ['ATA', 'LTA'],
+    });
+    const originalFrom = supabaseAdmin.from.bind(supabaseAdmin);
+
+    for (const failingTable of ['client_contact_details', 'client_related_companies']) {
+      const errSpy = jest.spyOn(supabaseAdmin, 'from').mockImplementation((table) => {
+        if (table === failingTable) {
+          return {
+            select: () => ({
+              in: () => Promise.resolve({ data: null, error: { message: `${failingTable} failed` } }),
+            }),
+          };
+        }
+        return originalFrom(table);
+      });
+
+      try {
+        const res = await request(app)
+          .get(`/v1/clients/${ataClientId}`)
+          .set('Authorization', `Bearer ${token}`)
+          .set('X-Active-Entity', 'ATA');
+
+        expect(res.status).toBe(500);
+      } finally {
+        errSpy.mockRestore();
+      }
     }
   });
 });
