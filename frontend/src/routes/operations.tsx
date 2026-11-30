@@ -54,6 +54,10 @@ import type { WorkRequest, EntityCode, RetainerTemplate } from '@/features/opera
 export const allowedTabs = ['work-requests', 'templates', 'other-templates', 'pending-approvals', 'archive'];
 export const ALLOWED_TABS = allowedTabs;
 
+function isTemplateShared(tpl: RetainerTemplate): boolean {
+  return tpl.isShared === true || tpl.is_shared === true;
+}
+
 export default function OperationsPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -282,6 +286,10 @@ export default function OperationsPage() {
 
     return {
       ...tpl,
+      // Keep the shared flag on the object the modal receives; it derives the
+      // Both/ATA/LTA scope from it.
+      isShared: isTemplateShared(tpl),
+      is_shared: isTemplateShared(tpl),
       entity: resolvedCode === 'LTA' ? 'LTA' : 'ATA',
       priority: mapPriority(tpl.priority),
       defaultPriority: mapPriority(tpl.defaultPriority || tpl.default_priority),
@@ -310,6 +318,10 @@ export default function OperationsPage() {
 
     return {
       ...editingOtherTemplate,
+      // Keep the shared flag on the object the modal receives; it derives the
+      // Both/ATA/LTA scope from it.
+      isShared: isTemplateShared(editingOtherTemplate),
+      is_shared: isTemplateShared(editingOtherTemplate),
       entity: resolvedCode === 'LTA' ? ('LTA' as const) : ('ATA' as const),
     };
   }, [editingOtherTemplate]);
@@ -658,10 +670,16 @@ export default function OperationsPage() {
                             Edit
                           </button>
                         )}
-                        {entityCode && (
-                          <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
-                            {entityCode}
+                        {isTemplateShared(tpl) ? (
+                          <Badge variant="outline" size="compact">
+                            Both
                           </Badge>
+                        ) : (
+                          entityCode && (
+                            <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
+                              {entityCode}
+                            </Badge>
+                          )
                         )}
                         {canEditRetainers && (
                           <div className="relative inline-block" data-actions-menu>
@@ -801,10 +819,16 @@ export default function OperationsPage() {
                         <div className="flex items-start justify-between">
                           <h4 className="font-bold text-xs text-slate-900">{tpl.name || tpl.title}</h4>
                           <div className="flex items-center gap-1.5">
-                            {entityCode && (
-                              <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
-                                {entityCode}
+                            {isTemplateShared(tpl) ? (
+                              <Badge variant="outline" size="compact">
+                                Both
                               </Badge>
+                            ) : (
+                              entityCode && (
+                                <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
+                                  {entityCode}
+                                </Badge>
+                              )
                             )}
                           </div>
                         </div>

@@ -445,10 +445,15 @@ export interface RetainerTemplateTask {
 
 export type TemplateType = 'retainer' | 'other';
 
+export type TemplateScope = 'BOTH' | 'ATA' | 'LTA';
+
 export interface RetainerTemplate {
   id: string;
   entity_id: string;
   entity?: EntityCode;
+  entities?: { code?: string | null } | null;
+  isShared?: boolean;
+  is_shared?: boolean;
   name: string;
   title?: string;
   description: string | null;
@@ -727,7 +732,14 @@ export interface RetainerGenerateOverrides {
   tasks?: RetainerGenerateTaskOverride[];
 }
 
+export type GenerateTargetEntity = 'ATA' | 'LTA';
+
 export interface RetainerGenerateInput {
+  /**
+   * Explicit target entity for a client-less shared template. Only sent when no
+   * client is selected; otherwise the effective client decides the entity.
+   */
+  entity?: GenerateTargetEntity;
   period_label?: string | null;
   periodLabel?: string | null;
   overrides?: RetainerGenerateOverrides;
@@ -744,6 +756,8 @@ export interface CreateRetainerTemplateInput {
   template_type?: TemplateType;
   templateType?: TemplateType;
   entity?: 'ATA' | 'LTA';
+  isShared?: boolean;
+  is_shared?: boolean;
   clientId?: string | null;
   client_id?: string | null;
   schedule?: string | null;

@@ -563,7 +563,7 @@ describe('Retainer Template Generation & Team Scoping Parity (Requirement R2)', 
     });
   });
 
-  it('hides Operating Entity toggle when activeEntity is LTA and defaults entity to LTA', async () => {
+  it('renders the scope selector without Both when the user only has LTA and defaults entity to LTA', async () => {
     useSessionStore.getState().setSession({
       user: {
         id: 'u-mgr-1',
@@ -580,7 +580,12 @@ describe('Retainer Template Generation & Team Scoping Parity (Requirement R2)', 
     const { wrapper } = createHarness();
     render(<RetainerTemplateModal isOpen={true} template={null} onClose={vi.fn()} />, { wrapper });
 
-    expect(screen.queryByTestId('retainer-template-entity-toggle')).not.toBeInTheDocument();
+    expect(screen.getByTestId('retainer-template-entity-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('retainer-template-entity-both')).toBeNull();
+    expect(screen.getByTestId('retainer-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
 
     fireEvent.change(screen.getByTestId('template-name-input'), {
       target: { value: 'Scoped LTA Template' },
@@ -598,6 +603,7 @@ describe('Retainer Template Generation & Team Scoping Parity (Requirement R2)', 
       );
       expect(tplPost).toBeDefined();
       const body = JSON.parse(String(tplPost![1]?.body));
+      expect(body.isShared).toBe(false);
       expect(body.entity).toBe('LTA');
     });
   });

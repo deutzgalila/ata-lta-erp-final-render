@@ -36,7 +36,7 @@ import type {
  * 1. Fetch paginated/filtered list of clients.
  * Endpoint: GET /v1/clients
  */
-export function useClientsList(filters?: ClientFilters) {
+export function useClientsList(filters?: ClientFilters, options?: { enabled?: boolean }) {
   const activeEntity = useSessionStore((state) => state.activeEntity);
   const effectiveEntity = filters?.entity ?? activeEntity;
 
@@ -67,10 +67,31 @@ export function useClientsList(filters?: ClientFilters) {
       };
     },
     staleTime: 30 * 1000,
+    enabled: options?.enabled ?? true,
     // Instant feel: keep previous page/filter rows rendered while the next
     // list fetch is in flight (no skeleton flash).
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * 1b. Affiliate client lookup for pickers.
+ * Shares the client list query key/cache; always returns at most 50 rows.
+ */
+export interface AffiliateClientsOptions {
+  search?: string;
+  sortBy?: ClientFilters['sortBy'];
+  sortOrder?: ClientFilters['sortOrder'];
+  enabled?: boolean;
+}
+
+export function useAffiliateClients({
+  search,
+  sortBy,
+  sortOrder,
+  enabled,
+}: AffiliateClientsOptions = {}) {
+  return useClientsList({ search, limit: 50, sortBy, sortOrder }, { enabled });
 }
 
 /**
@@ -186,10 +207,7 @@ export function useCreateClient() {
       message: 'Registering new client in the master directory...',
       actionName: 'Create Client',
       apiCall: async () => mutation.mutateAsync(input),
-      invalidateQueries: [
-        clientKeys.all,
-        clientKeys.counts(activeEntity),
-      ],
+      invalidateQueries: [clientKeys.all, clientKeys.counts(activeEntity)],
       successTitle: 'Client Created',
       successMessage: 'Client record has been registered successfully.',
     });
@@ -359,10 +377,7 @@ export function useArchiveClient() {
       message: `Moving ${clientName ? `"${clientName}"` : 'client'} to archive...`,
       actionName: 'Archive Client',
       apiCall: async () => mutation.mutateAsync(id),
-      invalidateQueries: [
-        clientKeys.all,
-        clientKeys.counts(activeEntity),
-      ],
+      invalidateQueries: [clientKeys.all, clientKeys.counts(activeEntity)],
       successTitle: 'Client Archived',
       successMessage: `${clientName ? `"${clientName}"` : 'Client'} has been moved to the archive.`,
     });
@@ -402,10 +417,7 @@ export function useUnarchiveClient() {
       message: `Restoring ${clientName ? `"${clientName}"` : 'client'} to active status...`,
       actionName: 'Restore Client',
       apiCall: async () => mutation.mutateAsync(id),
-      invalidateQueries: [
-        clientKeys.all,
-        clientKeys.counts(activeEntity),
-      ],
+      invalidateQueries: [clientKeys.all, clientKeys.counts(activeEntity)],
       successTitle: 'Client Restored',
       successMessage: `${clientName ? `"${clientName}"` : 'Client'} has been restored to active status.`,
     });

@@ -4,6 +4,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import OperationsPage from '@/routes/operations';
+import { RetainerTemplateModal } from '../components/RetainerTemplateModal';
 import { useBlockingModalStore } from '../components/BlockingActionModal';
 import { useSessionStore } from '@/lib/session';
 import type { RetainerTemplate } from '../api/types';
@@ -79,6 +80,35 @@ const mockRetainerTemplates: (RetainerTemplate & { assigned_to?: string; client_
         depends_on: 'task_1',
         assignees: ['u-mgr-1'],
         requiredLinkType: 'Form 2551Q',
+      },
+    ],
+  },
+  {
+    id: 'tpl-ret-shared',
+    entity: 'ATA',
+    entity_id: 'ent-ata',
+    is_shared: true,
+    isShared: true,
+    name: 'Cross-Entity Compliance Retainer',
+    title: 'Cross-Entity Compliance Retainer',
+    description: 'Shared retainer available to both entities',
+    template_type: 'retainer',
+    client_id: null,
+    clientId: null,
+    schedule: 'monthly',
+    priority: 'Normal',
+    defaultPriority: 'Normal',
+    pf_amount: 15000,
+    pfAmount: 15000,
+    recurrence: 'none',
+    created_at: '2026-10-03T00:00:00Z',
+    updated_at: '2026-10-03T00:00:00Z',
+    tasks: [
+      {
+        local_id: 'task_1',
+        title: 'Cross-Entity Review',
+        phase: 'pre_processing',
+        assignees: ['u-mgr-1'],
       },
     ],
   },
@@ -355,6 +385,40 @@ describe('Retainer Templates Engine & Details Modal Tests', () => {
     });
   });
 
+  it('defaults new retainer templates to Both scope and submits isShared: true without entity', async () => {
+    const { wrapper } = createHarness();
+    render(<RetainerTemplateModal template={null} isOpen={true} onClose={vi.fn()} />, {
+      wrapper,
+    });
+
+    expect(screen.getByTestId('retainer-template-entity-both')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.change(screen.getByTestId('template-name-input'), {
+      target: { value: 'Both Entities Retainer' },
+    });
+    fireEvent.change(screen.getByTestId('task-title-input-0'), {
+      target: { value: 'Review books' },
+    });
+    fireEvent.click(screen.getByTestId('template-modal-submit-btn'));
+
+    await waitFor(() => {
+      const postCall = vi
+        .mocked(global.fetch)
+        .mock.calls.find(
+          (c) =>
+            String(c[0]).includes('/operations/templates') &&
+            c[1]?.method === 'POST'
+        );
+      expect(postCall).toBeDefined();
+      const body = JSON.parse(postCall![1]!.body as string);
+      expect(body.isShared).toBe(true);
+      expect('entity' in body).toBe(false);
+    });
+  });
+
   it('hides edit and delete capabilities for users without retainers:edit permission', async () => {
     useSessionStore.getState().setSession({
       user: {
@@ -394,5 +458,48 @@ describe('Retainer Templates Engine & Details Modal Tests', () => {
     expect(screen.queryByTestId('detail-edit-template-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('detail-delete-template-btn')).not.toBeInTheDocument();
     expect(screen.getByTestId('detail-close-template-btn')).toBeInTheDocument();
+  });
+
+  it('shows a Both badge for shared templates and keeps the ATA badge for scoped rows', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const scopedCard = await screen.findByTestId('template-card-tpl-ret-1');
+    expect(within(scopedCard).getByText('ATA')).toBeInTheDocument();
+    expect(within(scopedCard).queryByText('Both')).not.toBeInTheDocument();
+
+    const sharedCard = await screen.findByTestId('template-card-tpl-ret-shared');
+    expect(within(sharedCard).getByText('Both')).toBeInTheDocument();
+    expect(within(sharedCard).queryByText('ATA')).not.toBeInTheDocument();
+  });
+
+  it('opens the retainer edit modal on a shared row with the Both scope selected', async () => {
+    const { queryClient } = createHarness();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/operations?tab=templates']}>
+          <OperationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId('template-card-tpl-ret-shared');
+    fireEvent.click(screen.getByTestId('edit-template-btn-tpl-ret-shared'));
+
+    await screen.findByTestId('retainer-template-modal');
+    expect(screen.getByTestId('retainer-template-entity-both')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('retainer-template-entity-ata')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
   });
 });

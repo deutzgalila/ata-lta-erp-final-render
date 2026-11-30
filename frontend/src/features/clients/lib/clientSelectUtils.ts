@@ -130,6 +130,23 @@ export const CLIENT_SORT_OPTIONS: ReadonlyArray<{ value: ClientSortOption; label
   { value: 'rdo_desc', label: 'RDO (9→0)' },
 ];
 
+/**
+ * Translates a UI sort option into the client list API's `sortBy`/`sortOrder`
+ * query params. The UI calls the identifier column "ID" while the API calls it
+ * `client_number`, and RDO is `rdo_code` server-side.
+ */
+export function clientSortToServerParams(sort: ClientSortOption): {
+  sortBy: string;
+  sortOrder: 'asc' | 'desc';
+} {
+  const [field, order] = sort.split('_') as [
+    'id' | 'name' | 'tin' | 'rdo',
+    'asc' | 'desc',
+  ];
+  const sortBy = field === 'id' ? 'client_number' : field === 'rdo' ? 'rdo_code' : field;
+  return { sortBy, sortOrder: order };
+}
+
 export function sortClients<T extends ClientSelectItemLike>(
   clients: readonly T[],
   sortBy: ClientSortOption = DEFAULT_CLIENT_SORT
