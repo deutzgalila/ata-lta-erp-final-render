@@ -587,4 +587,38 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
     expect(body.isShared).toBe(false);
     expect(body.entity).toBe('ATA');
   });
+
+  it('normalizes lowercase entity entitlements case-insensitively and resolves UUID-only scoped retainer templates', async () => {
+    setSession(['ata', 'lta'], 'ATA');
+    const { wrapper } = createHarness();
+
+    const uuidOnlyLtaTemplate: RetainerTemplate = {
+      ...sharedTemplate,
+      id: 'tpl-scoped-lta-uuid-only',
+      entity: undefined,
+      entities: null,
+      entity_id: '16749820-0129-44a8-9435-a6013d07a370',
+      is_shared: false,
+      isShared: false,
+    };
+
+    render(
+      <RetainerTemplateModal
+        template={uuidOnlyLtaTemplate}
+        isOpen={true}
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    expect(screen.getByTestId('retainer-template-entity-both')).toBeInTheDocument();
+    expect(screen.getByTestId('retainer-template-entity-lta')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByTestId('retainer-template-entity-ata')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
 });

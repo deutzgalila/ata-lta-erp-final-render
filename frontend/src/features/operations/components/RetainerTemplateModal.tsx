@@ -47,6 +47,7 @@ import {
 import { useUsersList } from '@/features/admin/api/useUsers';
 import { usePermission } from '@/lib/permissions';
 import { useSessionStore } from '@/lib/session';
+import { resolveEntityCodeFromUUID } from '@/lib/realtime';
 import type {
   ChecklistItemData,
   RetainerTemplate,
@@ -174,8 +175,13 @@ export function RetainerTemplateModal({
     if (isEditing && template) {
       setName(template.name || '');
       setDescription(template.description || '');
-      const templateEntity =
-        template.entity === 'LTA' || template.entities?.code === 'LTA' ? 'LTA' : 'ATA';
+      const resolvedCode =
+        template.entity === 'LTA' || template.entity === 'ATA'
+          ? template.entity
+          : template.entities?.code === 'LTA' || template.entities?.code === 'ATA'
+            ? template.entities.code
+            : resolveEntityCodeFromUUID(template.entity_id) || 'ATA';
+      const templateEntity = resolvedCode === 'LTA' ? 'LTA' : 'ATA';
       // Never silently narrow a shared template; the form is locked instead
       // when the user cannot edit a shared template.
       setScope(editingIsShared ? 'BOTH' : templateEntity);
