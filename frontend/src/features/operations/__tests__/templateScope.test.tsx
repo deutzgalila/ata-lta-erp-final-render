@@ -164,6 +164,15 @@ function findPostCall() {
     );
 }
 
+function findPutCall() {
+  return vi
+    .mocked(global.fetch)
+    .mock.calls.find(
+      ([url, opts]) =>
+        String(url).includes('/operations/templates') && opts?.method === 'PUT'
+    );
+}
+
 describe('Template entity scope (Both / ATA / LTA)', () => {
   beforeAll(() => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -361,9 +370,15 @@ describe('Template entity scope (Both / ATA / LTA)', () => {
 
     // Enter-key submission must also be blocked.
     fireEvent.submit(screen.getByTestId('template-modal-submit-btn').closest('form')!);
-    await waitFor(() => {
-      expect(findPostCall()).toBeUndefined();
-    });
+
+    // The blocked submit must surface visible feedback...
+    expect(
+      await screen.findByTestId('retainer-template-form-error')
+    ).toHaveTextContent('Editing a shared template requires access to both entities.');
+
+    // ...and issue no write. Edits go out as PUT, so assert both verbs.
+    expect(findPostCall()).toBeUndefined();
+    expect(findPutCall()).toBeUndefined();
   });
 
   it('disables Save and shows a notice when a single-entity user edits a shared other template', async () => {

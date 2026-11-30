@@ -508,7 +508,7 @@ export function RetainerTemplateModal({
 
     if (editingSharedWithoutEntitlement) {
       setErrors({
-        scope: 'Editing a shared template requires access to both entities.',
+        form: 'Editing a shared template requires access to both entities.',
       });
       return;
     }
@@ -800,6 +800,15 @@ export function RetainerTemplateModal({
               Editing a shared template requires access to both entities. Ask an
               administrator for ATA and LTA access, or duplicate this template within
               your entity.
+            </div>
+          )}
+
+          {errors.form && (
+            <div
+              className="p-2.5 bg-[#FFFFFF] border-[#FCA5A5] rounded-[6px] text-xs text-[#DC2626]"
+              data-testid="retainer-template-form-error"
+            >
+              {errors.form}
             </div>
           )}
 
