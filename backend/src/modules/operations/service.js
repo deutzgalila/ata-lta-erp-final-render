@@ -4065,13 +4065,21 @@ const generateRetainerTemplate = async ({ entityId, templateId, user, data = {} 
   }
 
   if (periodLabel) {
-    const { data: existingGens } = await supabaseAdmin
+    const { data: existingGens, error: genCheckError } = await supabaseAdmin
       .from('retainer_template_generations')
       .select('id, template_id, period_label, entity_id')
       .eq('template_id', templateId)
       .eq('period_label', periodLabel)
       .or(`entity_id.eq.${targetEntityId},entity_id.is.null`)
       .limit(1);
+
+    if (genCheckError) {
+      throw new AppError({
+        statusCode: 500,
+        title: 'Database Error',
+        detail: 'Unable to verify retainer template generation period',
+      });
+    }
 
     if (existingGens && existingGens.length > 0) {
       throw new AppError({

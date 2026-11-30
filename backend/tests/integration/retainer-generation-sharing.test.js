@@ -28,6 +28,7 @@ const {
   seedDefaults,
   resetMock,
   mockTables,
+  supabaseAdmin,
 } = require('../fixtures/supabaseMock');
 
 describe('Retainer generation: target entity and per-entity periods', () => {
@@ -210,5 +211,42 @@ describe('Retainer generation: target entity and per-entity periods', () => {
     expect(res.status).toBe(201);
     expect(mockTables.work_requests.get(res.body.data.id).entity_id).toBe('ent-ata');
     expect(res.body.data.entity).toBe('ATA');
+  });
+
+  it('(g) fails closed with 500 and creates no work request if the duplicate-period lookup errors', async () => {
+    mockTables.retainer_templates.set(
+      SHARED_TEMPLATE_ID,
+      sharedTemplate({ recurrence: 'annual' })
+    );
+
+    const originalFrom = supabaseAdmin.from.bind(supabaseAdmin);
+    let intercepted = false;
+    const fromSpy = jest.spyOn(supabaseAdmin, 'from').mockImplementation((table) => {
+      if (table === 'retainer_template_generations' && !intercepted) {
+        intercepted = true;
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          or: () => builder,
+          limit: () => Promise.resolve({ data: null, error: { message: 'schema error' } }),
+        };
+        return builder;
+      }
+      return originalFrom(table);
+    });
+
+    try {
+      const res = await generate({
+        entity: 'ATA',
+        period_label: 'FY-2026',
+        overrides: { dueDate: '2026-12-31' },
+      });
+
+      expect(res.status).toBe(500);
+      expect(mockTables.work_requests.size).toBe(0);
+      expect(mockTables.retainer_template_generations.size).toBe(0);
+    } finally {
+      fromSpy.mockRestore();
+    }
   });
 });
