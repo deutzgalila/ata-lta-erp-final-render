@@ -52,6 +52,7 @@ const toApiClient = (row, extras = {}) => {
       id: rc.id,
       relatedClientId: rc.related_client_id,
       relationship: rc.relationship || null,
+      relatedClient: (extras.relatedClients && extras.relatedClients.get(rc.related_client_id)) || null,
     })),
   };
 };
@@ -96,14 +97,22 @@ const resolveEntityId = async (code) => {
 
 /**
  * Load related records for a set of client IDs.
+ *
+ * `relatedClients` maps a related client id to an entitlement-filtered
+ * summary (`{ id, name, clientNumber, entity, status }`). The summary is only
+ * present when `isUserEntitledToEntity` allows the viewer, so the affiliate
+ * picker can render names without ever leaking a foreign-entity client.
+ *
  * @param {string[]} clientIds
- * @returns {Promise<{contactDetails: Map, relatedCompanies: Map}>}
+ * @param {{ user?: object }} [options]
+ * @returns {Promise<{contactDetails: Map, relatedCompanies: Map, relatedClients: Map}>}
  */
-const loadRelated = async (clientIds) => {
+const loadRelated = async (clientIds, { user } = {}) => {
   const contactDetails = new Map();
   const relatedCompanies = new Map();
+  const relatedClients = new Map();
 
-  if (!clientIds.length) return { contactDetails, relatedCompanies };
+  if (!clientIds.length) return { contactDetails, relatedCompanies, relatedClients };
 
   const chunkSize = 200;
   for (let i = 0; i < clientIds.length; i += chunkSize) {
@@ -124,7 +133,57 @@ const loadRelated = async (clientIds) => {
     });
   }
 
-  return { contactDetails, relatedCompanies };
+  const relatedIds = [
+    ...new Set(
+      [...relatedCompanies.values()]
+        .flat()
+        .map((row) => row.related_client_id)
+        .filter(Boolean)
+    ),
+  ];
+
+  if (relatedIds.length) {
+    // One query for the related client rows, then one for their entity codes —
+    // never a lookup per related row.
+    const relatedRows = [];
+    for (let i = 0; i < relatedIds.length; i += chunkSize) {
+      const chunk = relatedIds.slice(i, i + chunkSize);
+      const { data } = await supabaseAdmin.from('clients').select('*').in('id', chunk);
+      relatedRows.push(...(data || []));
+    }
+
+    const entityIds = [...new Set(relatedRows.map((row) => row.entity_id).filter(Boolean))];
+    const entityCodeMap = new Map();
+    if (entityIds.length) {
+      const { data: entityRows } = await supabaseAdmin
+        .from('entities')
+        .select('id, code')
+        .in('id', entityIds);
+      (entityRows || []).forEach((entity) => entityCodeMap.set(entity.id, entity.code));
+    }
+
+    const entitlementByEntity = new Map();
+    for (const row of relatedRows) {
+      const entityKey = row.entity_id || null;
+      if (!entitlementByEntity.has(entityKey)) {
+        entitlementByEntity.set(
+          entityKey,
+          entityKey ? await isUserEntitledToEntity(entityKey, user) : false
+        );
+      }
+      if (!entitlementByEntity.get(entityKey)) continue;
+
+      relatedClients.set(row.id, {
+        id: row.id,
+        name: row.name,
+        clientNumber: row.client_number || null,
+        entity: entityCodeMap.get(row.entity_id) || row.entity_id || null,
+        status: row.status,
+      });
+    }
+  }
+
+  return { contactDetails, relatedCompanies, relatedClients };
 };
 
 const sortClientsList = (clients, { sortField, sortAsc }) => {
@@ -183,6 +242,7 @@ const sortClientsList = (clients, { sortField, sortAsc }) => {
  * @param {number|string} [params.limit]
  * @param {string} [params.sortBy]
  * @param {string} [params.sortOrder]
+ * @param {object} [params.user] - Viewer, used to filter related-client summaries.
  * @returns {Promise<{ data: Array, meta: object }>}
  */
 const listClients = async ({
@@ -195,6 +255,7 @@ const listClients = async ({
   limit,
   sortBy,
   sortOrder,
+  user,
 }) => {
   const isAllLimit = String(limit).toLowerCase() === 'all' || limit === 0 || limit === '0';
   const isPaginated = page !== undefined || limit !== undefined;
@@ -284,7 +345,7 @@ const listClients = async ({
 
   const clientIds = pagedRows.map((r) => r.id);
   const [related, { data: entitiesData }] = await Promise.all([
-    loadRelated(clientIds),
+    loadRelated(clientIds, { user }),
     supabaseAdmin.from('entities').select('id, code'),
   ]);
 
@@ -295,6 +356,7 @@ const listClients = async ({
       entityCode: entityCodeMap.get(row.entity_id) || row.entity_id,
       contactDetails: related.contactDetails.get(row.id) || [],
       relatedCompanies: related.relatedCompanies.get(row.id) || [],
+      relatedClients: related.relatedClients,
     })
   );
 
@@ -479,7 +541,7 @@ const getClientById = async ({
   }
 
   const [related, entityCode] = await Promise.all([
-    loadRelated([id]),
+    loadRelated([id], { user }),
     resolveEntityCode(data.entity_id || entityId),
   ]);
 
@@ -487,6 +549,7 @@ const getClientById = async ({
     entityCode,
     contactDetails: related.contactDetails.get(id) || [],
     relatedCompanies: related.relatedCompanies.get(id) || [],
+    relatedClients: related.relatedClients,
   });
 };
 

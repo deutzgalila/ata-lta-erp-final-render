@@ -206,6 +206,8 @@ const taskTemplateSchema = z.object({
 
 const retainerTemplateBaseSchema = z.object({
   entity: z.enum(['ATA', 'LTA']).optional(),
+  isShared: z.boolean().optional(),
+  is_shared: z.boolean().optional(),
   title: z.string().min(1).max(255).optional(),
   name: z.string().min(1).max(255).optional(),
   description: z.string().max(2000).optional().nullable(),
@@ -260,6 +262,8 @@ const generateTaskOverrideSchema = z.object({
 });
 
 const generateRetainerTemplateSchema = z.object({
+  // Target entity for shared templates that have no client to derive it from.
+  entity: z.enum(['ATA', 'LTA']).optional(),
   period_label: z.string().trim().min(1).max(50).optional().nullable(),
   periodLabel: z.string().trim().min(1).max(50).optional().nullable(),
   overrides: z

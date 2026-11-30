@@ -615,16 +615,26 @@ const tableQuery = (table) => {
             return builder;
           }
         }
-        if (table === 'retainer_template_generations' && stored.template_id && stored.period_label) {
+        // Migration 000082 keys this unique index on
+        // (template_id, period_label, entity_id). Postgres treats NULL entity
+        // ids as distinct, so legacy rows without provenance never collide.
+        if (
+          table === 'retainer_template_generations' &&
+          stored.template_id &&
+          stored.period_label &&
+          stored.entity_id !== null &&
+          stored.entity_id !== undefined
+        ) {
           const dup = Array.from(rows.values()).find(
             (r) =>
               r.template_id === stored.template_id &&
-              r.period_label === stored.period_label
+              r.period_label === stored.period_label &&
+              r.entity_id === stored.entity_id
           );
           if (dup) {
             builder._insertError = {
               message:
-                'duplicate key value violates unique constraint "uq_retainer_template_generations_period"',
+                'duplicate key value violates unique constraint "uq_retainer_template_generations_template_period_entity"',
               code: '23505',
             };
             return builder;
