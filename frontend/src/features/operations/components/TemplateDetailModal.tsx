@@ -8,6 +8,7 @@ import {
   User,
   Calendar,
   DollarSign,
+  Zap,
 } from 'lucide-react';
 import {
   Dialog,
@@ -32,6 +33,7 @@ export interface TemplateDetailModalProps {
   onClose: () => void;
   onEdit?: (template: RetainerTemplate) => void;
   onDelete?: (template: RetainerTemplate) => void;
+  onGenerate?: (template: RetainerTemplate) => void;
 }
 
 export function TemplateDetailModal({
@@ -40,22 +42,28 @@ export function TemplateDetailModal({
   onClose,
   onEdit,
   onDelete,
+  onGenerate,
 }: TemplateDetailModalProps) {
   const user = useSessionStore((state) => state.user);
   const hasEditPermission = usePermission('retainers:edit');
   const canEdit = hasEditPermission || user?.role === 'Admin';
+  const canUseRetainers = usePermission('retainers:use');
 
   const isOther = Boolean(
     template &&
       (template.template_type === 'other' || template.templateType === 'other')
+  );
+  const isShared = Boolean(
+    template && (template.isShared === true || template.is_shared === true)
   );
 
   const entityCode = useMemo(() => {
     if (!template) return 'ATA';
     return (
       (template.entity && template.entity.length <= 4 ? template.entity : undefined) ||
-      ((template as any).entities?.code && (template as any).entities.code.length <= 4
-        ? (template as any).entities.code
+      ((template as { entities?: { code?: string } }).entities?.code &&
+      (template as { entities?: { code?: string } }).entities!.code!.length <= 4
+        ? (template as { entities?: { code?: string } }).entities!.code
         : undefined) ||
       resolveEntityCodeFromUUID(template.entity_id) ||
       'ATA'
@@ -63,7 +71,7 @@ export function TemplateDetailModal({
   }, [template]);
 
   const { data: clientsData = [] } = useClients(
-    { entity: entityCode },
+    { entity: isShared ? 'ALL' : entityCode },
     { enabled: isOpen && !isOther }
   );
 
@@ -156,9 +164,15 @@ export function TemplateDetailModal({
             </DialogTitle>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
-              {entityCode}
-            </Badge>
+            {isShared ? (
+              <Badge variant="outline" size="compact">
+                Both
+              </Badge>
+            ) : (
+              <Badge variant={entityCode === 'LTA' ? 'lta' : 'ata'} size="compact">
+                {entityCode}
+              </Badge>
+            )}
             <Badge
               variant="outline"
               size="compact"
@@ -420,16 +434,36 @@ export function TemplateDetailModal({
             {canEdit && (
               <Button
                 type="button"
+                variant={canUseRetainers && onGenerate ? 'outline' : 'default'}
                 size="sm"
                 onClick={() => {
                   onClose();
                   onEdit?.(template);
                 }}
-                className="text-xs h-8 gap-1.5 bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs cursor-pointer"
+                className={
+                  canUseRetainers && onGenerate
+                    ? 'text-xs h-8 gap-1.5 border-[#E2E8F0] text-[#1E293B] hover:bg-[#F8FAFC] cursor-pointer'
+                    : 'text-xs h-8 gap-1.5 bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs cursor-pointer'
+                }
                 data-testid="detail-edit-template-btn"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 Edit Template
+              </Button>
+            )}
+            {canUseRetainers && onGenerate && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  onGenerate(template);
+                }}
+                className="text-xs h-8 gap-1.5 bg-[#1D4ED8] text-[#FFFFFF] hover:bg-[#1E40AF] shadow-2xs cursor-pointer"
+                data-testid="detail-generate-template-btn"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Generate
               </Button>
             )}
           </div>

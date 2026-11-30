@@ -1137,5 +1137,82 @@ describe('Other Templates Engine & Tab Feature Tests', () => {
         'false'
       );
     });
+
+    it('quick-generates from an Other Template card with the clicked template prefilled and editable, while header Generate starts unselected', async () => {
+      const { queryClient } = createHarness();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/operations?tab=other-templates']}>
+            <OperationsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      // 1. Card Quick Generate prefills clicked template without opening detail modal
+      const quickGenBtn = await screen.findByTestId(
+        'generate-card-other-template-btn-tpl-other-1'
+      );
+      fireEvent.click(quickGenBtn);
+
+      expect(screen.queryByTestId('template-detail-modal')).not.toBeInTheDocument();
+      const generateModal = await screen.findByTestId('other-template-generate-modal');
+      const selectTrigger = within(generateModal).getByTestId('other-template-select');
+      await waitFor(() => {
+        expect(selectTrigger).toHaveTextContent('SEC Charter Amendment');
+      });
+
+      // Dropdown remains editable (switching must not snap back to preselectedTemplateId)
+      fireEvent.pointerDown(selectTrigger, { button: 0, ctrlKey: false });
+      fireEvent.keyDown(selectTrigger, { key: 'ArrowDown', code: 'ArrowDown' });
+      const sharedOpt = await screen.findByRole('option', {
+        name: /Cross-Entity SEC Filing/,
+      });
+      fireEvent.click(sharedOpt);
+      await waitFor(() => {
+        expect(selectTrigger).toHaveTextContent('Cross-Entity SEC Filing');
+      });
+
+      // Close and open via header Generate button: starts unselected
+      fireEvent.click(within(generateModal).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => {
+        expect(screen.queryByTestId('other-template-generate-modal')).not.toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByTestId('generate-other-template-btn'));
+      const freshModal = await screen.findByTestId('other-template-generate-modal');
+      expect(within(freshModal).getByTestId('other-template-select')).toHaveTextContent(
+        'Select an Other Template...'
+      );
+    });
+
+    it('shows Both badge in template-detail-modal for a shared Other Template and jumps to OtherTemplateGenerateModal on Generate', async () => {
+      const { queryClient } = createHarness();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/operations?tab=other-templates']}>
+            <OperationsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+
+      const sharedCard = await screen.findByTestId('other-template-card-tpl-other-shared');
+      fireEvent.click(sharedCard);
+
+      const detailModal = await screen.findByTestId('template-detail-modal');
+      expect(within(detailModal).getByText('Both')).toBeInTheDocument();
+      expect(within(detailModal).queryByText('ATA')).not.toBeInTheDocument();
+
+      fireEvent.click(within(detailModal).getByTestId('detail-generate-template-btn'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('template-detail-modal')).not.toBeInTheDocument();
+      });
+      const generateModal = await screen.findByTestId('other-template-generate-modal');
+      await waitFor(() => {
+        expect(within(generateModal).getByTestId('other-template-select')).toHaveTextContent(
+          'Cross-Entity SEC Filing'
+        );
+      });
+    });
   });
 });

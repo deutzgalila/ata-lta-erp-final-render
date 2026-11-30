@@ -118,6 +118,62 @@ const sharedRetainerNoClient: RetainerTemplate = {
   ],
 };
 
+/** Shared retainer template with annual recurrence: dropdown keeps recurrence, omits entity. */
+const sharedAnnualRetainer: RetainerTemplate = {
+  id: 'tpl-shared-annual',
+  entity: 'ATA',
+  entity_id: 'e83dc90b-d9b5-4854-8adf-7fe21c2e6822',
+  is_shared: true,
+  isShared: true,
+  name: 'Shared Annual Retainer',
+  description: 'Shared annual procedure',
+  client_id: null,
+  clientId: null,
+  priority: 'Normal',
+  schedule: 'Annual',
+  pf_amount: 50000,
+  pfAmount: 50000,
+  recurrence: 'annual',
+  created_at: '2026-10-01T00:00:00Z',
+  updated_at: '2026-10-01T00:00:00Z',
+  tasks: [
+    {
+      local_id: 'task_1',
+      title: 'Prepare Shared Annual Filing',
+      phase: 'pre_processing',
+      assignees: [],
+    },
+  ],
+};
+
+/** Scoped retainer template bound strictly to ATA with annual recurrence. */
+const scopedAtaRetainer: RetainerTemplate = {
+  id: 'tpl-scoped-ata-retainer',
+  entity: 'ATA',
+  entity_id: 'e83dc90b-d9b5-4854-8adf-7fe21c2e6822',
+  is_shared: false,
+  isShared: false,
+  name: 'ATA Scoped Retainer',
+  description: 'ATA-only annual retainer',
+  client_id: null,
+  clientId: null,
+  priority: 'Normal',
+  schedule: 'Annual',
+  pf_amount: 50000,
+  pfAmount: 50000,
+  recurrence: 'annual',
+  created_at: '2026-10-01T00:00:00Z',
+  updated_at: '2026-10-01T00:00:00Z',
+  tasks: [
+    {
+      local_id: 'task_1',
+      title: 'Prepare ATA Retainer Filing',
+      phase: 'pre_processing',
+      assignees: [],
+    },
+  ],
+};
+
 /** Shared "other" template whose provenance entity is ATA. */
 const sharedOtherTemplate: RetainerTemplate = {
   id: 'tpl-other-shared',
@@ -221,7 +277,12 @@ describe('Generate modals target entity', () => {
             Promise.resolve({
               data: isOther
                 ? [sharedOtherTemplate, scopedAtaOtherTemplate]
-                : [sharedRetainerWithAtaClient, sharedRetainerNoClient],
+                : [
+                    sharedRetainerWithAtaClient,
+                    sharedRetainerNoClient,
+                    sharedAnnualRetainer,
+                    scopedAtaRetainer,
+                  ],
             }),
         });
       }
@@ -438,5 +499,61 @@ describe('Generate modals target entity', () => {
 
     fireEvent.click(ltaOption);
     expect(screen.getByTestId('target-entity-label')).toHaveTextContent('LTA');
+  });
+
+  it('(g) omits entity provenance suffix for shared retainer templates in the selector while preserving recurrence and scoped entity tags', async () => {
+    setWorkspace('ALL');
+    const { wrapper } = createHarness();
+    render(<RetainerGenerateModal isOpen={true} onClose={vi.fn()} />, { wrapper });
+
+    const selectTrigger = screen.getByTestId('template-select');
+    await waitFor(() => expect(selectTrigger).not.toBeDisabled());
+
+    fireEvent.pointerDown(selectTrigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(selectTrigger, { key: 'ArrowDown', code: 'ArrowDown' });
+
+    // Shared template with recurrence: 'none' has no entity suffix at all
+    const sharedNoneOpt = await screen.findByRole('option', {
+      name: 'Shared Retainer Without Client',
+    });
+    expect(sharedNoneOpt).toBeInTheDocument();
+
+    // Shared template with recurrence: 'annual' keeps recurrence but omits (ATA)
+    const sharedAnnualOpt = screen.getByRole('option', {
+      name: 'Shared Annual Retainer (annual)',
+    });
+    expect(sharedAnnualOpt).toBeInTheDocument();
+
+    // Scoped template still displays its entity code and recurrence
+    const scopedOpt = screen.getByRole('option', {
+      name: 'ATA Scoped Retainer (ATA • annual)',
+    });
+    expect(scopedOpt).toBeInTheDocument();
+  });
+
+  it('(h) prefills preselectedTemplateId in RetainerGenerateModal while keeping the template selector editable', async () => {
+    setWorkspace('ALL');
+    const { wrapper } = createHarness();
+    render(
+      <RetainerGenerateModal
+        isOpen={true}
+        preselectedTemplateId="tpl-shared-no-client"
+        onClose={vi.fn()}
+      />,
+      { wrapper }
+    );
+
+    const selectTrigger = screen.getByTestId('template-select');
+    await waitFor(() => {
+      expect(selectTrigger).toHaveTextContent('Shared Retainer Without Client');
+    });
+    expect(selectTrigger.textContent).not.toContain('(LTA)');
+    expect(selectTrigger.textContent).not.toContain('(ATA)');
+
+    // Switching to another template must persist
+    await openAndSelect(selectTrigger, 'ATA Scoped Retainer (ATA • annual)');
+    await waitFor(() => {
+      expect(selectTrigger).toHaveTextContent('ATA Scoped Retainer (ATA • annual)');
+    });
   });
 });
