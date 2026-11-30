@@ -148,17 +148,34 @@ const loadRelated = async (clientIds, { user } = {}) => {
     const relatedRows = [];
     for (let i = 0; i < relatedIds.length; i += chunkSize) {
       const chunk = relatedIds.slice(i, i + chunkSize);
-      const { data } = await supabaseAdmin.from('clients').select('*').in('id', chunk);
+      const { data, error: relatedClientsError } = await supabaseAdmin
+        .from('clients')
+        .select('id, name, client_number, entity_id, status')
+        .in('id', chunk);
+      if (relatedClientsError) {
+        throw new AppError({
+          statusCode: 500,
+          title: 'Database Error',
+          detail: 'Failed to load related client summaries',
+        });
+      }
       relatedRows.push(...(data || []));
     }
 
     const entityIds = [...new Set(relatedRows.map((row) => row.entity_id).filter(Boolean))];
     const entityCodeMap = new Map();
     if (entityIds.length) {
-      const { data: entityRows } = await supabaseAdmin
+      const { data: entityRows, error: entityLookupError } = await supabaseAdmin
         .from('entities')
         .select('id, code')
         .in('id', entityIds);
+      if (entityLookupError) {
+        throw new AppError({
+          statusCode: 500,
+          title: 'Database Error',
+          detail: 'Failed to resolve entities for related clients',
+        });
+      }
       (entityRows || []).forEach((entity) => entityCodeMap.set(entity.id, entity.code));
     }
 
