@@ -249,11 +249,12 @@ function resolveEntity(options = {}) {
           }
         }
 
-        // 5. Fallback to user's first real entity
+        // 5. Fallback to user's first real entity (or first system entity for ALL-scoped users)
         if (!resolvedCode) {
-          const fallback = (req.user?.entities || [])
-            .map((e) => e.toUpperCase())
-            .find((e) => VALID_ENTITIES.includes(e));
+          const userEntities = (req.user?.entities || []).map((e) => String(e).toUpperCase());
+          const fallback =
+            userEntities.find((e) => VALID_ENTITIES.includes(e)) ||
+            (userEntities.includes('ALL') ? VALID_ENTITIES[0] : null);
           if (!fallback) {
             throw new AppError({
               statusCode: 400,

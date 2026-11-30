@@ -491,4 +491,49 @@ describe('Template sharing scope', () => {
       expect(stored.entity_id).toBeNull();
     });
   });
+
+  describe('(g) ALL-entitled user under X-Active-Entity: ALL', () => {
+    it('creates, updates, and deletes a clientless shared template when user.entities is ["ALL"]', async () => {
+      const allOnlyAdminToken = registerUser({
+        id: '77777777-aaaa-4aaa-8aaa-777777777777',
+        email: 'all-scope-admin@ata-lta.ph',
+        name: 'All Scope Admin',
+        role: 'Admin',
+        departments: ['Management'],
+        entities: ['ALL'],
+      });
+
+      const createRes = await request(app)
+        .post('/v1/operations/templates')
+        .set('Authorization', `Bearer ${allOnlyAdminToken}`)
+        .set('X-Active-Entity', 'ALL')
+        .send({
+          name: 'ALL Admin Shared Template',
+          isShared: true,
+          templateType: 'other',
+          tasks: [{ title: 'Step 1', phase: 'pre_processing' }],
+        });
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.data.isShared).toBe(true);
+
+      const templateId = createRes.body.data.id;
+      const updateRes = await request(app)
+        .put(`/v1/operations/templates/${templateId}`)
+        .set('Authorization', `Bearer ${allOnlyAdminToken}`)
+        .set('X-Active-Entity', 'ALL')
+        .send({ name: 'ALL Admin Shared Template Updated' });
+
+      expect(updateRes.status).toBe(200);
+      expect(updateRes.body.data.name).toBe('ALL Admin Shared Template Updated');
+
+      const deleteRes = await request(app)
+        .delete(`/v1/operations/templates/${templateId}`)
+        .set('Authorization', `Bearer ${allOnlyAdminToken}`)
+        .set('X-Active-Entity', 'ALL');
+
+      expect(deleteRes.status).toBe(204);
+      expect(mockTables.retainer_templates.get(templateId).deleted_at).toBeTruthy();
+    });
+  });
 });

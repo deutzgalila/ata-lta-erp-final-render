@@ -117,10 +117,17 @@ const loadRelated = async (clientIds, { user } = {}) => {
   const chunkSize = 200;
   for (let i = 0; i < clientIds.length; i += chunkSize) {
     const chunk = clientIds.slice(i, i + chunkSize);
-    const [{ data: cdRows }, { data: rcRows }] = await Promise.all([
+    const [{ data: cdRows, error: cdError }, { data: rcRows, error: rcError }] = await Promise.all([
       supabaseAdmin.from('client_contact_details').select('*').in('client_id', chunk),
       supabaseAdmin.from('client_related_companies').select('*').in('client_id', chunk),
     ]);
+    if (cdError || rcError) {
+      throw new AppError({
+        statusCode: 500,
+        title: 'Database Error',
+        detail: 'Failed to load related client records',
+      });
+    }
 
     (cdRows || []).forEach((row) => {
       if (!contactDetails.has(row.client_id)) contactDetails.set(row.client_id, []);
@@ -148,17 +155,34 @@ const loadRelated = async (clientIds, { user } = {}) => {
     const relatedRows = [];
     for (let i = 0; i < relatedIds.length; i += chunkSize) {
       const chunk = relatedIds.slice(i, i + chunkSize);
-      const { data } = await supabaseAdmin.from('clients').select('*').in('id', chunk);
+      const { data, error: relatedClientsError } = await supabaseAdmin
+        .from('clients')
+        .select('id, name, client_number, entity_id, status')
+        .in('id', chunk);
+      if (relatedClientsError) {
+        throw new AppError({
+          statusCode: 500,
+          title: 'Database Error',
+          detail: 'Failed to load related client summaries',
+        });
+      }
       relatedRows.push(...(data || []));
     }
 
     const entityIds = [...new Set(relatedRows.map((row) => row.entity_id).filter(Boolean))];
     const entityCodeMap = new Map();
     if (entityIds.length) {
-      const { data: entityRows } = await supabaseAdmin
+      const { data: entityRows, error: entityLookupError } = await supabaseAdmin
         .from('entities')
         .select('id, code')
         .in('id', entityIds);
+      if (entityLookupError) {
+        throw new AppError({
+          statusCode: 500,
+          title: 'Database Error',
+          detail: 'Failed to resolve entities for related clients',
+        });
+      }
       (entityRows || []).forEach((entity) => entityCodeMap.set(entity.id, entity.code));
     }
 
